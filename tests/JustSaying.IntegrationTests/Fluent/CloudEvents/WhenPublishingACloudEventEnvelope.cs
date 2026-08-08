@@ -10,7 +10,7 @@ namespace JustSaying.IntegrationTests.Fluent.CloudEvents;
 
 /// <summary>
 /// The publish-side counterpart of <see cref="WhenHandlingACloudEventEnvelope"/>: a single
-/// <c>WithCloudEvent&lt;T&gt;</c> publication (type, source and topic co-located, no global type map)
+/// <c>WithCloudEventTopic&lt;T&gt;</c> publication (type, source and topic co-located, no global type map)
 /// accepts both shapes — the bare model, whose envelope metadata is defaulted, and a
 /// <see cref="CloudEvent{T}"/>, whose <c>source</c>, <c>subject</c> and extension attributes are set
 /// per message.
@@ -31,7 +31,7 @@ public class WhenPublishingACloudEventEnvelope : IntegrationTestBase
         // Arrange
         var services = GivenJustSaying()
             .ConfigureJustSaying(builder => builder
-                .Publications(p => p.WithCloudEvent<OrderPlaced>(OrderPlacedType, source: RegistrationSource, topicName: UniqueName)));
+                .Publications(p => p.WithCloudEventTopic<OrderPlaced>(OrderPlacedType, source: RegistrationSource, topicName: UniqueName)));
 
         services.AddJustSayingCloudEvents();
 
@@ -77,7 +77,7 @@ public class WhenPublishingACloudEventEnvelope : IntegrationTestBase
         // Arrange - no source on the publication and none on CloudEventOptions.
         var services = GivenJustSaying()
             .ConfigureJustSaying(builder => builder
-                .Publications(p => p.WithCloudEvent<OrderPlaced>(OrderPlacedType, topicName: UniqueName)));
+                .Publications(p => p.WithCloudEventTopic<OrderPlaced>(OrderPlacedType, topicName: UniqueName)));
 
         services.AddJustSayingCloudEvents();
 
@@ -97,7 +97,7 @@ public class WhenPublishingACloudEventEnvelope : IntegrationTestBase
                 .Publications(p =>
                 {
                     p.WithTopic<OrderPlaced>(t => t.WithTopicName(UniqueName));
-                    p.WithCloudEvent<OrderPlaced>(OrderPlacedType, source: RegistrationSource, topicName: UniqueName);
+                    p.WithCloudEventTopic<OrderPlaced>(OrderPlacedType, source: RegistrationSource, topicName: UniqueName);
                 }));
 
         services.AddJustSayingCloudEvents();
