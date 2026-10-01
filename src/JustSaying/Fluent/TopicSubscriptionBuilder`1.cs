@@ -339,7 +339,7 @@ public sealed class TopicSubscriptionBuilder<T> : ISubscriptionBuilder<T> where 
 
         bus.AddMessageMiddleware<T>(subscriptionConfig.QueueName, handlerMiddleware);
 
-        var metadataRegistry = serviceResolver.ResolveOptionalService<IMessagingMetadataRegistry>();
+        var metadataRegistry = serviceResolver.ResolveOptionalService<IMessagingMetadataRegistry>() as MessagingMetadataRegistry;
         if (metadataRegistry != null)
         {
             metadataRegistry.SetRegion(region);
