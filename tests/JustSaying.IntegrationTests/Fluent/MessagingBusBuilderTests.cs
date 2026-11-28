@@ -1,10 +1,10 @@
+using InMemoryAws;
 using JustSaying.Fluent;
 using JustSaying.IntegrationTests.Fluent;
 using JustSaying.Messaging;
 using JustSaying.Messaging.Monitoring;
 using JustSaying.Models;
 using JustSaying.TestingFramework;
-using LocalSqsSnsMessaging;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -24,14 +24,14 @@ public class MessagingBusBuilderTests
         var queueName = Guid.NewGuid().ToString();
 
         // Arrange
-        var bus = new InMemoryAwsBus();
+        var cloud = new InMemoryAwsCloud();
         var services = new ServiceCollection()
             .AddLogging((p) => p.AddTextWriter(OutputHelper))
             .AddJustSaying(
                 (builder) =>
                 {
                     builder.Client((options) =>
-                            options.WithClientFactory(() => new LocalAwsClientFactory(bus))
+                            options.WithClientFactory(() => new LocalAwsClientFactory(cloud))
                             // TODO Add back LocalStack config for running in CI
                             // options.WithBasicCredentials("accessKey", "secretKey")
                             //     .WithServiceUri(TestEnvironment.SimulatorUrl)
@@ -72,7 +72,7 @@ public class MessagingBusBuilderTests
         var topicName = Guid.NewGuid().ToString();
 
         // Arrange
-        var bus = new InMemoryAwsBus();
+        var cloud = new InMemoryAwsCloud();
         var services = new ServiceCollection()
             .AddLogging((p) => p.AddTextWriter(OutputHelper))
             .AddJustSaying(
@@ -80,7 +80,7 @@ public class MessagingBusBuilderTests
                 {
                     builder
                         .Client((options) =>
-                                options.WithClientFactory(() => new LocalAwsClientFactory(bus))
+                                options.WithClientFactory(() => new LocalAwsClientFactory(cloud))
                             // TODO Add back LocalStack config for running in CI
                             // options.WithBasicCredentials("accessKey", "secretKey")
                             //     .WithServiceUri(TestEnvironment.SimulatorUrl)
@@ -119,7 +119,7 @@ public class MessagingBusBuilderTests
         var topicName = Guid.NewGuid().ToString();
 
         // Arrange
-        var bus = new InMemoryAwsBus();
+        var cloud = new InMemoryAwsCloud();
         var services = new ServiceCollection()
             .AddLogging((p) => p.AddTextWriter(OutputHelper))
             .AddJustSaying(
@@ -127,7 +127,7 @@ public class MessagingBusBuilderTests
                 {
                     builder
                         .Client((options) =>
-                            options.WithClientFactory(() => new LocalAwsClientFactory(bus)))
+                            options.WithClientFactory(() => new LocalAwsClientFactory(cloud)))
                             // TODO Add back LocalStack config for running in CI
                             // options.WithBasicCredentials("accessKey", "secretKey")
                             //     .WithServiceUri(TestEnvironment.SimulatorUrl))
@@ -225,10 +225,10 @@ public class MessagingBusBuilderTests
     {
         public void Configure(MessagingBusBuilder builder)
         {
-            var bus = new InMemoryAwsBus();
+            var cloud = new InMemoryAwsCloud();
             builder.Client(
                 (options) =>
-                    options.WithClientFactory(() => new LocalAwsClientFactory(bus))
+                    options.WithClientFactory(() => new LocalAwsClientFactory(cloud))
                     // TODO Add back LocalStack config for running in CI
                     // options.WithSessionCredentials("accessKeyId", "secretKeyId", "token")
                     // .WithServiceUri(TestEnvironment.SimulatorUrl)

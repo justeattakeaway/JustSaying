@@ -2,6 +2,7 @@ using System.Diagnostics;
 using Amazon;
 using Amazon.Runtime;
 using Amazon.SimpleNotificationService.Model;
+using InMemoryAws;
 using JustSaying.AwsTools;
 using JustSaying.AwsTools.MessageHandling;
 using JustSaying.Messaging;
@@ -9,7 +10,6 @@ using JustSaying.Messaging.MessageHandling;
 using JustSaying.IntegrationTests.Aspire;
 using JustSaying.Models;
 using JustSaying.TestingFramework;
-using LocalSqsSnsMessaging;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using NSubstitute;
@@ -44,7 +44,7 @@ public abstract class IntegrationTestBase
 
     protected virtual bool IsSimulator => TestEnvironment.IsSimulatorConfigured;
 
-    protected virtual InMemoryAwsBus Bus { get; } = new InMemoryAwsBus();
+    protected virtual InMemoryAwsCloud Cloud { get; } = new InMemoryAwsCloud();
 
     /// <summary>
     /// A unique 12-digit AWS account id used for this test instance.
@@ -111,14 +111,14 @@ public abstract class IntegrationTestBase
             return new FlociAwsClientFactory(serviceUri, AccountId, RegionName);
         }
 
-        return new LocalAwsClientFactory(Bus);
+        return new LocalAwsClientFactory(Cloud);
     }
 
     // Normalize the region and account id inside ARNs so approval snapshots
     // match regardless of which backend the test ran against. The in-memory
-    // bus produces "arn:aws:{service}:us-east-1:000000000000:..." while floci
-    // produces ARNs with the test's random 12-digit account id and configured
-    // region.
+    // cloud produces "arn:aws:{service}:{region}:000000000000:..." while floci
+    // produces ARNs with the test's random 12-digit account id; both use the
+    // configured region.
     private static readonly System.Text.RegularExpressions.Regex ArnRegex =
         new("(arn:aws:[a-z0-9-]+):[a-z0-9-]+:[0-9]{12}:",
             System.Text.RegularExpressions.RegexOptions.Compiled);
