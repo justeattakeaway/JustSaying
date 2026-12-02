@@ -1,3 +1,4 @@
+using InMemoryAws;
 using JustSaying.Fluent;
 using JustSaying.Messaging;
 using JustSaying.Messaging.MessageHandling;
@@ -5,7 +6,6 @@ using JustSaying.Messaging.Middleware;
 using JustSaying.Messaging.Middleware.Logging;
 using JustSaying.Messaging.Middleware.PostProcessing;
 using JustSaying.TestingFramework;
-using LocalSqsSnsMessaging;
 using Microsoft.Extensions.Logging;
 using Shouldly;
 using StructureMap;
@@ -15,7 +15,7 @@ namespace JustSaying;
 
 public class WhenUsingStructureMap
 {
-    private InMemoryAwsBus InMemoryAwsBus { get; } = new();
+    private InMemoryAwsCloud InMemoryAwsCloud { get; } = new();
 
     [Test]
     public async Task Can_Create_Messaging_Bus_Fluently_For_A_Queue()
@@ -38,7 +38,7 @@ public class WhenUsingStructureMap
                     (builder) =>
                     {
                         builder.Client((options) =>
-                                    options.WithClientFactory(() => new LocalAwsClientFactory(InMemoryAwsBus))
+                                    options.WithClientFactory(() => new LocalAwsClientFactory(InMemoryAwsCloud))
                                 )
                             .Messaging((options) => options.WithRegion("eu-west-1"))
                             .Publications((options) => options.WithQueue<SimpleMessage>())

@@ -58,7 +58,7 @@ public static class TestEnvironment
     /// <summary>
     /// Gets a value indicating whether the integration tests should run against the floci
     /// local AWS emulator (started in a container via Aspire) instead of the in-memory
-    /// <c>LocalSqsSnsMessaging</c> bus.
+    /// <c>InMemoryAws</c> cloud.
     /// </summary>
     /// <remarks>
     /// Enabled by setting the <c>USE_FLOCI</c> environment variable to <c>1</c>. When enabled,

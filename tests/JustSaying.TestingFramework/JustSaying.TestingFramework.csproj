@@ -8,7 +8,7 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="AutoFixture" />
-    <PackageReference Include="LocalSqsSnsMessaging" />
+    <PackageReference Include="InMemoryAws" />
     <PackageReference Include="Microsoft.Extensions.Logging" />
     <PackageReference Include="NSubstitute" />
     <PackageReference Include="Shouldly" />

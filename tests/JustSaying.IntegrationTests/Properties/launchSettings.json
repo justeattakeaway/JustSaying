@@ -3,7 +3,7 @@
   "profiles": {
     "InMemory": {
       "commandName": "Project",
-      "comment": "Default mode. Runs the integration tests against the in-memory LocalSqsSnsMessaging bus; no container is started."
+      "comment": "Default mode. Runs the integration tests against the in-memory InMemoryAws cloud; no container is started."
     },
     "Floci": {
       "commandName": "Project",

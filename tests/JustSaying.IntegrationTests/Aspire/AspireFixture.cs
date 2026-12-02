@@ -13,7 +13,7 @@ namespace JustSaying.IntegrationTests.Aspire;
 /// A per-test-session fixture that, when floci mode is enabled (<c>USE_FLOCI=1</c>),
 /// spins up the floci container via the Aspire test host and exposes its endpoint.
 /// When floci mode is disabled this is a no-op and the tests use the in-memory
-/// <c>LocalSqsSnsMessaging</c> bus, so the container is only started on demand.
+/// <c>InMemoryAws</c> cloud, so the container is only started on demand.
 /// </summary>
 public sealed class AspireFixture : IAsyncInitializer, IAsyncDisposable
 {

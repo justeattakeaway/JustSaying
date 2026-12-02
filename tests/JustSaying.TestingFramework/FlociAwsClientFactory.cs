@@ -13,7 +13,7 @@ namespace JustSaying.TestingFramework;
 /// <remarks>
 /// Floci interprets a 12-digit access key id as an AWS account id, which gives
 /// each test its own isolated set of resources without coordination, so the same
-/// concurrency story as the in-memory <c>LocalSqsSnsMessaging</c> bus applies.
+/// concurrency story as the in-memory <c>InMemoryAws</c> cloud applies.
 /// </remarks>
 public sealed class FlociAwsClientFactory : IAwsClientFactory
 {
