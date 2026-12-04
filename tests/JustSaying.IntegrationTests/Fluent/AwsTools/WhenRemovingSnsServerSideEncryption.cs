@@ -11,7 +11,6 @@ namespace JustSaying.IntegrationTests.Fluent.AwsTools;
 
 public class WhenRemovingSnsServerSideEncryption : IntegrationTestBase
 {
-    [NotSimulatorSkip]
     [Test]
     public async Task Can_Remove_Encryption()
     {

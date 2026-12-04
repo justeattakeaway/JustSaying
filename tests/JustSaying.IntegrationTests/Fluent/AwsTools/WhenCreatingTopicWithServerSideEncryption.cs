@@ -11,7 +11,6 @@ namespace JustSaying.IntegrationTests.Fluent.AwsTools;
 
 public class WhenCreatingTopicWithServerSideEncryption : IntegrationTestBase
 {
-    [NotSimulatorSkip]
     [Test]
     public async Task Can_Create_Topic_With_Encryption()
     {
@@ -33,7 +32,6 @@ public class WhenCreatingTopicWithServerSideEncryption : IntegrationTestBase
         topic.ServerSideEncryption.KmsMasterKeyId.ShouldBe(JustSayingConstants.DefaultSnsAttributeEncryptionKeyId);
     }
 
-    [NotSimulatorSkip]
     [Test]
     public async Task Can_Add_Encryption_To_Existing_Topic()
     {
@@ -57,7 +55,6 @@ public class WhenCreatingTopicWithServerSideEncryption : IntegrationTestBase
         topic.ServerSideEncryption.KmsMasterKeyId.ShouldBe(JustSayingConstants.DefaultSnsAttributeEncryptionKeyId);
     }
 
-    [NotSimulatorSkip]
     [Test]
     public async Task Can_Update_Encryption_For_Existing_Topic()
     {

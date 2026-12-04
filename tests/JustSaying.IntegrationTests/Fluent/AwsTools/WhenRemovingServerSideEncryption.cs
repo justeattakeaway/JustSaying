@@ -11,7 +11,7 @@ namespace JustSaying.IntegrationTests.Fluent.AwsTools;
 
 public class WhenRemovingServerSideEncryption : IntegrationTestBase
 {
-    [NotSimulatorSkip]
+    [NotFlociSkip("floci rejects the empty KmsMasterKeyId used to remove SQS encryption.")]
     [Test]
     public async Task Can_Remove_Encryption()
     {

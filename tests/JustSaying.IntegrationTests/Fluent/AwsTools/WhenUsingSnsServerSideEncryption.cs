@@ -9,7 +9,6 @@ namespace JustSaying.IntegrationTests.Fluent.AwsTools;
 
 public class WhenUsingSnsServerSideEncryption : IntegrationTestBase
 {
-    [NotSimulatorSkip]
     [Test]
     public async Task Then_The_Message_Is_Published()
     {
@@ -41,6 +40,7 @@ public class WhenUsingSnsServerSideEncryption : IntegrationTestBase
             async (publisher, listener, cancellationToken) =>
             {
                 await listener.StartAsync(cancellationToken);
+                await publisher.StartAsync(cancellationToken);
 
                 // Act
                 await publisher.PublishAsync(message, cancellationToken);
