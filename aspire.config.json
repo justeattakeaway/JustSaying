@@ -1,5 +1,8 @@
 {
   "appHost": {
     "path": "samples/src/apphost.cs"
+  },
+  "sdk": {
+    "version": "17.0.1"
   }
 }
