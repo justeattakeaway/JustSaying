@@ -1,7 +1,6 @@
-#:sdk Aspire.AppHost.Sdk@13.4.2
+#:package Aspire.Hosting.AppHost
+#:package Aspire.Hosting.Dotnet
 #:property SignAssembly=false
-#:project JustSaying.Sample.Restaurant.OrderingApi/JustSaying.Sample.Restaurant.OrderingApi.csproj
-#:project JustSaying.Sample.Restaurant.KitchenConsole/JustSaying.Sample.Restaurant.KitchenConsole.csproj
 
 var builder = DistributedApplication.CreateBuilder(args);
 
@@ -10,12 +9,12 @@ var floci = builder.AddContainer("floci", "floci/floci", "latest")
 
 var flociEndpoint = floci.GetEndpoint("gateway");
 
-builder.AddProject<Projects.JustSaying_Sample_Restaurant_OrderingApi>("ordering-api")
+builder.AddDotnetProject("ordering-api", "JustSaying.Sample.Restaurant.OrderingApi/JustSaying.Sample.Restaurant.OrderingApi.csproj")
     .WaitFor(floci)
     .WithEnvironment("AWSServiceUrl", flociEndpoint)
     .WithEnvironment("AWSRegion", "eu-west-1");
 
-builder.AddProject<Projects.JustSaying_Sample_Restaurant_KitchenConsole>("kitchen-console")
+builder.AddDotnetProject("kitchen-console", "JustSaying.Sample.Restaurant.KitchenConsole/JustSaying.Sample.Restaurant.KitchenConsole.csproj")
     .WaitFor(floci)
     .WithEnvironment("AWSServiceUrl", flociEndpoint)
     .WithEnvironment("AWSRegion", "eu-west-1");
