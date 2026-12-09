@@ -1,0 +1,39 @@
+<!--
+  Minimum dependency versions for the packages this repository ships to NuGet.org.
+
+  These versions become the floors in each package's .nuspec. Keep them as low as the code allows
+  so consumers can resolve any newer version without NU1605 (package downgrade) errors and without
+  being forced to upgrade. Do not bump them just because a newer version exists.
+
+  Renovate never updates this file (see renovate.json). Change a version here only when JustSaying
+  needs a newer API or a security fix, and update eng/package-dependencies.txt in the same change.
+  The validate-packages CI job fails if the published dependencies differ from that baseline.
+-->
+<Project>
+  <ItemGroup Label="Library dependency floors">
+    <PackageVersion Include="AWSSDK.Extensions.NETCore.Setup" Version="[4.0.2,5)" />
+    <PackageVersion Include="AWSSDK.SimpleNotificationService" Version="[4.0.100.15,5)" />
+    <PackageVersion Include="AWSSDK.SQS" Version="[4.0.100.14,5)" />
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="1.1.0" Condition=" '$(TargetFramework)' == 'net462' " />
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="2.0.0" Condition=" '$(TargetFramework)' == 'netstandard2.0' " />
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="8.0.0" Condition=" '$(TargetFramework)' == 'net8.0' " />
+    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="2.0.0" />
+    <PackageVersion Include="Newtonsoft.Json" Version="13.0.1" />
+    <PackageVersion Include="OpenTelemetry.Api" Version="1.15.3" />
+    <PackageVersion Include="StructureMap" Version="4.6.0" />
+    <PackageVersion Include="System.Diagnostics.DiagnosticSource" Version="8.0.1" Condition=" '$(TargetFramework)' == 'net462' " />
+    <PackageVersion Include="System.Diagnostics.DiagnosticSource" Version="8.0.1" Condition=" '$(TargetFramework)' == 'netstandard2.0' " />
+    <PackageVersion Include="System.Text.Json" Version="8.0.6" Condition=" '$(TargetFramework)' == 'net462' " />
+    <PackageVersion Include="System.Text.Json" Version="8.0.6" Condition=" '$(TargetFramework)' == 'netstandard2.0' " />
+    <PackageVersion Include="System.Threading.Channels" Version="9.0.6" Condition=" '$(TargetFramework)' == 'net462' " />
+    <PackageVersion Include="System.Threading.Channels" Version="9.0.6" Condition=" '$(TargetFramework)' == 'netstandard2.0' " />
+  </ItemGroup>
+  <!--
+    The Aspire samples use a newer version of this package (see Directory.Packages.props), so this
+    floor applies only to shipping projects. OpenTelemetry 1.21.0 dropped its net8.0 build, which makes
+    .NET 8 consumers resolve the netstandard2.0 build and Microsoft.Extensions.* 11.0.0.
+  -->
+  <ItemGroup Label="Library dependency floors (shipping projects only)" Condition=" '$(IsShipping)' == 'true' ">
+    <PackageVersion Include="OpenTelemetry.Extensions.Hosting" Version="1.15.3" />
+  </ItemGroup>
+</Project>

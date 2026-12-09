@@ -5,25 +5,9 @@
   ],
   "packageRules": [
     {
-      "matchDatasources": [
-        "nuget"
-      ],
-      "matchPackageNames": [
-        "AWSSDK.Extensions.NETCore.Setup",
-        "AWSSDK.SimpleNotificationService",
-        "AWSSDK.SQS",
-        "Microsoft.Bcl.AsyncInterfaces",
-        "Microsoft.Extensions.Configuration",
-        "Microsoft.Extensions.Configuration.EnvironmentVariables",
-        "Microsoft.Extensions.Configuration.Json",
-        "Microsoft.Extensions.DependencyInjection",
-        "Microsoft.Extensions.DependencyInjection.Abstractions",
-        "Microsoft.Extensions.Logging.Abstractions",
-        "Microsoft.Extensions.Logging.Console",
-        "Newtonsoft.Json",
-        "structuremap",
-        "System.Text.Json",
-        "System.Threading.Channels"
+      "description": "Dependency floors of the published NuGet packages are kept low on purpose; see eng/LibraryDependencies.props.",
+      "matchFileNames": [
+        "eng/LibraryDependencies.props"
       ],
       "enabled": false
     },
