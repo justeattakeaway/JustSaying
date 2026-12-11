@@ -4,7 +4,6 @@
 *.idea
 *.log
 *.orig
-*.scip
 *.sublime-workspace
 *.suo
 *.user
@@ -30,5 +29,3 @@ UpgradeLog*.htm
 *.received.txt
 test-results
 TestResults
-# Generated during CI for SCIP indexing (converted from JustSaying.slnx)
-JustSaying.sln

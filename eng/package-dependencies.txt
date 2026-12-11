@@ -1,0 +1,33 @@
+# Dependencies declared by the published NuGet packages, one per package and target framework.
+# Checked by eng/Test-PackageDependencies.ps1 in CI. Regenerate after a deliberate change with:
+#   ./build.ps1 -SkipTests; ./eng/Test-PackageDependencies.ps1 -Update
+JustSaying (.NETFramework4.6.2): AWSSDK.SQS [4.0.100.14, 5.0.0)
+JustSaying (.NETFramework4.6.2): AWSSDK.SimpleNotificationService [4.0.100.15, 5.0.0)
+JustSaying (.NETFramework4.6.2): Microsoft.Extensions.Logging.Abstractions 2.0.0
+JustSaying (.NETFramework4.6.2): Newtonsoft.Json 13.0.1
+JustSaying (.NETFramework4.6.2): System.Diagnostics.DiagnosticSource 8.0.1
+JustSaying (.NETFramework4.6.2): System.Text.Json 8.0.6
+JustSaying (.NETFramework4.6.2): System.Threading.Channels 9.0.6
+JustSaying (.NETStandard2.0): AWSSDK.SQS [4.0.100.14, 5.0.0)
+JustSaying (.NETStandard2.0): AWSSDK.SimpleNotificationService [4.0.100.15, 5.0.0)
+JustSaying (.NETStandard2.0): Microsoft.Extensions.Logging.Abstractions 2.0.0
+JustSaying (.NETStandard2.0): Newtonsoft.Json 13.0.1
+JustSaying (.NETStandard2.0): System.Diagnostics.DiagnosticSource 8.0.1
+JustSaying (.NETStandard2.0): System.Text.Json 8.0.6
+JustSaying (.NETStandard2.0): System.Threading.Channels 9.0.6
+JustSaying (net8.0): AWSSDK.SQS [4.0.100.14, 5.0.0)
+JustSaying (net8.0): AWSSDK.SimpleNotificationService [4.0.100.15, 5.0.0)
+JustSaying (net8.0): Microsoft.Extensions.Logging.Abstractions 2.0.0
+JustSaying (net8.0): Newtonsoft.Json 13.0.1
+JustSaying.Extensions.Aws (.NETStandard2.0): AWSSDK.Extensions.NETCore.Setup [4.0.2, 5.0.0)
+JustSaying.Extensions.Aws (net8.0): AWSSDK.Extensions.NETCore.Setup [4.0.2, 5.0.0)
+JustSaying.Extensions.DependencyInjection.Microsoft (.NETFramework4.6.2): Microsoft.Extensions.DependencyInjection.Abstractions 1.1.0
+JustSaying.Extensions.DependencyInjection.Microsoft (.NETStandard2.0): Microsoft.Extensions.DependencyInjection.Abstractions 2.0.0
+JustSaying.Extensions.DependencyInjection.Microsoft (net8.0): Microsoft.Extensions.DependencyInjection.Abstractions 8.0.0
+JustSaying.Extensions.DependencyInjection.StructureMap (.NETFramework4.6.2): StructureMap 4.6.0
+JustSaying.Extensions.DependencyInjection.StructureMap (.NETStandard2.0): StructureMap 4.6.0
+JustSaying.Extensions.DependencyInjection.StructureMap (net8.0): StructureMap 4.6.0
+JustSaying.Extensions.OpenTelemetry (.NETStandard2.0): OpenTelemetry.Api 1.15.3
+JustSaying.Extensions.OpenTelemetry (.NETStandard2.0): OpenTelemetry.Extensions.Hosting 1.15.3
+JustSaying.Extensions.OpenTelemetry (net8.0): OpenTelemetry.Api 1.15.3
+JustSaying.Extensions.OpenTelemetry (net8.0): OpenTelemetry.Extensions.Hosting 1.15.3
