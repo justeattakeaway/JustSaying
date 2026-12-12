@@ -356,7 +356,11 @@ public sealed class QueuePublicationBuilder<T> : IPublicationBuilder<T> where T 
         }
 
         var queueAddress = _destination.Address;
-        var sqsClient = proxy.GetAwsClientFactory().GetSqsClient(RegionEndpoint.GetBySystemName(queueAddress.RegionName));
+        var regionName = string.Equals(queueAddress.RegionName, "unknown", StringComparison.OrdinalIgnoreCase)
+                         && !string.IsNullOrEmpty(bus.Config.Region)
+            ? bus.Config.Region
+            : queueAddress.RegionName;
+        var sqsClient = proxy.GetAwsClientFactory().GetSqsClient(RegionEndpoint.GetBySystemName(regionName));
 
         if (_shouldCheckQueueExistence)
         {

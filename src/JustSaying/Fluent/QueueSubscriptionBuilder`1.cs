@@ -207,9 +207,14 @@ public sealed class QueueSubscriptionBuilder<T> : ISubscriptionBuilder<T> where 
                     $"A queue addressed by URL or ARN cannot also be named; remove the {nameof(WithQueueName)} call.");
             }
 
+            var regionName = string.Equals(_destination.Address.RegionName, "unknown", StringComparison.OrdinalIgnoreCase)
+                             && !string.IsNullOrEmpty(bus.Config.Region)
+                ? bus.Config.Region
+                : _destination.Address.RegionName;
+
             var sqsClient = awsClientFactoryProxy
                 .GetAwsClientFactory()
-                .GetSqsClient(RegionEndpoint.GetBySystemName(_destination.Address.RegionName));
+                .GetSqsClient(RegionEndpoint.GetBySystemName(regionName));
 
             var queue = new QueueAddressQueue(_destination.Address, sqsClient);
             bus.AddSubscribedQueue(SubscribedQueue.Addressed(queue, bus.Config.Region, [subscribedType], isMultiType: false));

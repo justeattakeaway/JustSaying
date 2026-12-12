@@ -430,9 +430,14 @@ public sealed class MultiTypeQueueSubscriptionBuilder : ISubscriptionBuilder<obj
             }
 
             // A pre-existing queue: never created, so only the read-time settings apply.
+            var regionName = string.Equals(_destination.Address.RegionName, "unknown", StringComparison.OrdinalIgnoreCase)
+                             && !string.IsNullOrEmpty(config.Region)
+                ? config.Region
+                : _destination.Address.RegionName;
+
             var sqsClient = awsClientFactoryProxy
                 .GetAwsClientFactory()
-                .GetSqsClient(Amazon.RegionEndpoint.GetBySystemName(_destination.Address.RegionName));
+                .GetSqsClient(Amazon.RegionEndpoint.GetBySystemName(regionName));
 
             var queue = new QueueAddressQueue(_destination.Address, sqsClient);
             bus.AddSubscribedQueue(SubscribedQueue.Addressed(queue, config.Region, subscribedTypes, isMultiType: true));
