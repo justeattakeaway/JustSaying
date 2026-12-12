@@ -122,6 +122,7 @@ jobs:
         with:
           subject-path: |
             ./artifacts/bin/JustSaying/release*/JustSaying.dll
+            ./artifacts/bin/JustSaying.CloudEvents/release*/JustSaying.CloudEvents.dll
             ./artifacts/bin/JustSaying.Extensions.Aws/release*/JustSaying.Extensions.Aws.dll
             ./artifacts/bin/JustSaying.Extensions.DependencyInjection.Microsoft/release*/JustSaying.Extensions.DependencyInjection.Microsoft.dll
             ./artifacts/bin/JustSaying.Extensions.DependencyInjection.StructureMap/release*/JustSaying.Extensions.DependencyInjection.StructureMap.dll
