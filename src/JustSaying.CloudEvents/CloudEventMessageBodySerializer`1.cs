@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using JustSaying.Messaging;
 using JustSaying.Messaging.MessageSerialization;
@@ -16,6 +17,10 @@ namespace JustSaying.CloudEvents;
 public sealed class CloudEventMessageBodySerializer<TMessage> : IMessageBodySerializer<TMessage>, ISelfDescribingMessageBodySerializer where TMessage : class
 {
     private const string SpecVersion = "1.0";
+
+    // Match SystemTextJsonMessageBodySerializer's relaxed escaping: the default encoder would re-escape
+    // the data payload's '+', '<', '>' and non-ASCII characters (and those in the attributes) as \uXXXX.
+    private static readonly JsonWriterOptions WriterOptions = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     private readonly IMessageBodySerializer<TMessage> _dataSerializer;
     private readonly IMessageMetadataProvider _metadataProvider;
@@ -63,7 +68,7 @@ public sealed class CloudEventMessageBodySerializer<TMessage> : IMessageBodySeri
         var dataJson = _dataSerializer.Serialize(message);
 
         using var stream = new MemoryStream();
-        using (var writer = new Utf8JsonWriter(stream))
+        using (var writer = new Utf8JsonWriter(stream, WriterOptions))
         {
             writer.WriteStartObject();
             writer.WriteString("specversion", SpecVersion);

@@ -53,6 +53,25 @@ public class WhenSerializingCloudEvents
     }
 
     [Test]
+    public async Task Does_Not_Escape_Plus_Angle_Brackets_Or_Non_Ascii_On_The_Wire()
+    {
+        var data = new SystemTextJsonMessageBodySerializer<PocoOrder>(SystemTextJsonMessageBodySerializer.DefaultJsonSerializerOptions);
+        var serializer = new CloudEventMessageBodySerializer<PocoOrder>(
+            data,
+            new MessagingConfig().MessageMetadataProvider,
+            new Uri("https://orders.justeattakeaway.com/"),
+            "com.justeattakeaway.orders.pocoorder",
+            "application/vnd.example+json");
+
+        var json = serializer.Serialize(new PocoOrder { OrderId = "Café + <xml>" });
+
+        await Assert.That(json).Contains("\"datacontenttype\":\"application/vnd.example+json\"");
+        await Assert.That(json).Contains("\"OrderId\":\"Café + <xml>\"");
+        await Assert.That(json).DoesNotContain("\\u");
+        await Assert.That(serializer.Deserialize(json).OrderId).IsEqualTo("Café + <xml>");
+    }
+
+    [Test]
     public async Task Generates_An_Id_For_A_Non_Message_Payload()
     {
         var serializer = CreateSerializer<PocoOrder>("com.justeattakeaway.orders.pocoorder");
