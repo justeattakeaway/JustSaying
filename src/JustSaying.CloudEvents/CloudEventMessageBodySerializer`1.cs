@@ -1,5 +1,4 @@
 using System.Text;
-using System.Text.Encodings.Web;
 using System.Text.Json;
 using JustSaying.Extensions;
 using JustSaying.Messaging;
@@ -17,9 +16,6 @@ namespace JustSaying.CloudEvents;
 /// <typeparam name="TMessage">The type of message to be serialized or deserialized.</typeparam>
 public sealed class CloudEventMessageBodySerializer<TMessage> : IMessageBodySerializer<TMessage>, ISelfDescribingMessageBodySerializer where TMessage : class
 {
-    // Match SystemTextJsonMessageBodySerializer's relaxed escaping: the default encoder would re-escape
-    // the data payload's '+', '<', '>' and non-ASCII characters (and those in the attributes) as \uXXXX.
-    private static readonly JsonWriterOptions WriterOptions = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
     private readonly IMessageBodySerializer<TMessage> _dataSerializer;
     private readonly IMessageMetadataProvider _metadataProvider;
     private readonly Uri _source;
@@ -74,7 +70,7 @@ public sealed class CloudEventMessageBodySerializer<TMessage> : IMessageBodySeri
         var dataJson = _dataSerializer.Serialize(message);
 
         using var stream = new MemoryStream();
-        using (var writer = new Utf8JsonWriter(stream, WriterOptions))
+        using (var writer = new Utf8JsonWriter(stream, CloudEventAttributes.WriterOptions))
         {
             writer.WriteStartObject();
             writer.WriteString("specversion", CloudEventAttributes.SpecVersion);

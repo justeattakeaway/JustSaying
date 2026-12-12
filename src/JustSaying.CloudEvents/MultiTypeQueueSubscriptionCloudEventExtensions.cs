@@ -43,8 +43,9 @@ public static class MultiTypeQueueSubscriptionCloudEventExtensions
         return builder.Handling<CloudEvent<T>>(
             typeName,
             serializerFactory: resolver => resolver.ResolveCloudEventSerializationFactory().GetEnvelopeSerializer<T>(typeName),
-            typeNameResolver: resolver => resolver.ResolveCloudEventSerializationFactory().GetCloudEventType<T>(),
-            middlewareConfiguration: middlewareConfiguration);
+            typeNameResolver: resolver => resolver.ResolveCloudEventSerializationFactory().GetCloudEventType<T>(nameof(HandlingCloudEvent)),
+            middlewareConfiguration: middlewareConfiguration,
+            handlingCall: SubscribedMessageType.FormatCall(nameof(HandlingCloudEvent), typeof(T), typeName));
     }
 
     /// <summary>
@@ -64,7 +65,11 @@ public static class MultiTypeQueueSubscriptionCloudEventExtensions
     /// (the default), it is derived from the type configured via
     /// <see cref="CloudEventOptions.MapType{TMessage}"/>.
     /// </param>
-    /// <param name="middlewareConfiguration">An optional middleware configuration for this type's handler.</param>
+    /// <param name="middlewareConfiguration">
+    /// An optional middleware configuration for this type's handler. When <typeparamref name="T"/> is
+    /// also registered natively on the queue (with <c>Handling&lt;T&gt;()</c>, while its producer moves
+    /// to CloudEvents), both registrations share one handler pipeline, so configure it on one of them only.
+    /// </param>
     /// <returns>The current <see cref="MultiTypeQueueSubscriptionBuilder"/>.</returns>
     public static MultiTypeQueueSubscriptionBuilder HandlingCloudEventData<T>(
         this MultiTypeQueueSubscriptionBuilder builder,
@@ -79,7 +84,8 @@ public static class MultiTypeQueueSubscriptionCloudEventExtensions
         return builder.Handling<T>(
             typeName,
             serializerFactory: resolver => resolver.ResolveCloudEventSerializationFactory().GetDataOnlySerializer<T>(typeName),
-            typeNameResolver: resolver => resolver.ResolveCloudEventSerializationFactory().GetCloudEventType<T>(),
-            middlewareConfiguration: middlewareConfiguration);
+            typeNameResolver: resolver => resolver.ResolveCloudEventSerializationFactory().GetCloudEventType<T>(nameof(HandlingCloudEventData)),
+            middlewareConfiguration: middlewareConfiguration,
+            handlingCall: SubscribedMessageType.FormatCall(nameof(HandlingCloudEventData), typeof(T), typeName));
     }
 }

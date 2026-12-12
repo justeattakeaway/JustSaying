@@ -72,15 +72,23 @@ public sealed class CloudEventSerializationFactory : IMessageBodySerializationFa
     /// <c>type</c> is stated at the publication rather than in the global type map.
     /// </summary>
     /// <typeparam name="T">The type of the <c>data</c> payload.</typeparam>
-    /// <param name="type">The CloudEvents <c>type</c> written for this message.</param>
+    /// <param name="type">
+    /// The CloudEvents <c>type</c> written for this message, or <see langword="null"/> to use the one
+    /// mapped via <see cref="CloudEventOptions.MapType{TMessage}"/>. One of the two must be set.
+    /// </param>
     /// <param name="source">
     /// The CloudEvents <c>source</c> to write, or <see langword="null"/> to fall back to
     /// <see cref="CloudEventOptions.Source"/>. One of the two must be set.
     /// </param>
-    /// <exception cref="InvalidOperationException">Neither <paramref name="source"/> nor <see cref="CloudEventOptions.Source"/> is set.</exception>
-    internal IMessageBodySerializer<T> GetSerializer<T>(string type, Uri source = null) where T : class
+    /// <param name="registration">The registration, named in the error when no type is set (for example <c>WithCloudEventQueue</c>).</param>
+    /// <exception cref="InvalidOperationException">
+    /// Neither <paramref name="type"/> nor a mapped type is set, or neither <paramref name="source"/>
+    /// nor <see cref="CloudEventOptions.Source"/> is.
+    /// </exception>
+    internal IMessageBodySerializer<T> GetSerializer<T>(string type, Uri source = null, string registration = "WithCloudEventTopic") where T : class
     {
-        if (string.IsNullOrEmpty(type)) throw new ArgumentException("Parameter cannot be null or empty.", nameof(type));
+        type ??= GetCloudEventType<T>(registration);
+        if (type.Length == 0) throw new ArgumentException("Parameter cannot be empty.", nameof(type));
 
         var resolvedSource = source ?? _options.Source
             ?? throw new InvalidOperationException(
@@ -144,11 +152,12 @@ public sealed class CloudEventSerializationFactory : IMessageBodySerializationFa
     /// Used as the fallback routing key for a subscription that did not state the <c>type</c> itself.
     /// </summary>
     /// <typeparam name="T">The message type.</typeparam>
-    internal string GetCloudEventType<T>() where T : class
+    /// <param name="registration">The registration that omitted the <c>type</c>, named in the error (for example <c>HandlingCloudEvent</c>).</param>
+    internal string GetCloudEventType<T>(string registration) where T : class
         => TryGetCloudEventType<T>()
            ?? throw new InvalidOperationException(
                $"No CloudEvents 'type' is configured for message type '{typeof(T).ToReadableFullName()}'. " +
-               $"Pass it to HandlingCloudEvent<{typeof(T).ToReadableName()}>(\"...\"), or configure one via " +
+               $"Pass it to the {registration}<{typeof(T).ToReadableName()}>(...) registration, or configure one via " +
                $"{nameof(CloudEventOptions)}.{nameof(CloudEventOptions.MapType)}<{typeof(T).ToReadableName()}>(\"...\").");
 
     private string TryGetCloudEventType<T>() where T : class

@@ -56,6 +56,7 @@ In handle middleware, `context.MessageAs<OrderPlaced>()` returns the message typ
 ### Other public API changes
 
 - `IMessagePublisher.PublishAsync` and `IMessageBatchPublisher.PublishBatchAsync` are now generic methods (`PublishAsync<TMessage>(TMessage message, ...) where TMessage : class`). Single-message call sites compile unchanged, and NSubstitute assertions such as `Received().PublishAsync(Arg.Any<Message>(), ...)` still match, but hand-written implementations (for example fake publishers in test suites) must implement the generic signatures.
+- `WithMiddlewareConfiguration` on `TopicSubscriptionBuilder<T>` and `QueueSubscriptionBuilder<T>` returns the builder itself rather than `ISubscriptionBuilder<T>`, so the subscription can be configured further after it (`t.WithMiddlewareConfiguration(...).WithQueueName("orders")`). Source compatible; recompile code that calls it.
 - The `ExactlyOnceMiddleware<T>` constructor has a new `deduplicationKeySelector` parameter (`Func<T, string>`) before `logger`. Prefer `UseExactlyOnce<T>` to constructing it directly.
 - Batch publish middleware runs once per message type in the batch. In v8 a batch ran the middleware once, chosen by the type of the first message, with every message in the context. v9 groups a batch by the publication each message resolves to (its runtime type's, or the closest registered base type's) and runs each group through the middleware registered for that publication, with only that group's messages in `PublishContext.Messages`. The groups run concurrently and share the `PublishBatchMetadata` you passed in, so middleware that writes to the metadata for one group affects the others.
 
@@ -284,6 +285,8 @@ p.WithCloudEventTopic<ParcelShipped>(TopicDestination.FromArn(topicArn),
     "com.example.parcel-shipped", source);
 p.WithCloudEventQueue<OrderCancelled>(QueueDestination.FromUrl(queueUrl),
     "com.example.order-cancelled", source);
+s.ForCloudEventTopic<ParcelShipped>(TopicDestination.Named("parcels"), "com.example.parcel-shipped");
+s.ForCloudEventQueueData<OrderCancelled>(QueueDestination.FromUrl(queueUrl), "com.example.order-cancelled");
 ```
 
 ### Porting v8 configuration, setting by setting
@@ -382,9 +385,14 @@ value is created or the bus is built, naming the registration, instead of as an 
   combined with `WithRetriesBeforeErrorQueue(...)` or `WithErrorQueueRetention(...)` throws, as
   they configure the error queue it opts out of.
 - `WithEncryption` on a queue or topic throws for a `null` (`ArgumentNullException`) or blank
-  (`ArgumentException`) KMS key id, rather than failing as an AWS error on startup.
+  (`ArgumentException`) KMS key id, rather than failing as an AWS error on startup. That includes
+  a `ServerSideEncryption` whose `KmsMasterKeyId` is blank, which `SqsBasicConfiguration.Validate()`
+  rejects too.
 - Queue URLs (`QueueDestination.FromUrl`/`FromUri`, `ForQueueUrl`, `WithQueueUrl`) must have an
-  `{account}/{queue}` path, and a `regionName` that contradicts the region in the URL throws.
+  absolute URL (a relative `Uri` throws `ArgumentException`) with an `{account}/{queue}` path, and
+  a `regionName` that contradicts the region in the URL throws. `WithQueueUrl<T>`/`WithQueueUri<T>`
+  take a `regionName`, as `ForQueueUrl<T>`/`ForQueueUri<T>` do, for a URL that doesn't say its region
+  (such as a local emulator's).
   VPC-endpoint, FIPS and legacy (`{region}.queue.amazonaws.com`, `queue.amazonaws.com`) URLs are
   now accepted; v8 rejected them unless a `regionName` was passed. Topic and queue ARNs must include
   the region and account, and `TopicDestination.FromArn` rejects a subscription ARN.
@@ -441,12 +449,18 @@ p.WithCloudEventQueue<OrderCancelled>("com.example.order-cancelled",
 s.ForCloudEventTopic<ParcelShipped>("com.example.parcel-shipped");      // handler receives CloudEvent<T>
 s.ForCloudEventTopicData<RefundIssued>("com.example.refund-issued");    // handler receives bare T
 
+// point-to-point queue subscriptions, the counterpart of WithCloudEventQueue<T>
+s.ForCloudEventQueue<OrderCancelled>("com.example.order-cancelled");    // handler receives CloudEvent<T>
+s.ForCloudEventQueueData<RefundIssued>("com.example.refund-issued");    // handler receives bare T
+
 // queue subscriptions — one queue can mix native and CloudEvents messages
 s.ForQueue("orders", q => q
     .Handling<LegacyOrderPlaced>()                                // native, routed by Subject
     .HandlingCloudEvent<ParcelShipped>("com.example.parcel-shipped")   // handler receives CloudEvent<T>
     .HandlingCloudEventData<OrderCancelled>("com.example.order-cancelled")); // handler receives bare T
 ```
+
+The `type` argument can be left out of `WithCloudEventTopic/Queue<T>` and `ForCloudEventTopic/Queue[Data]<T>`; the registration then uses the type mapped with `CloudEventOptions.MapType<T>(...)`, and fails when the bus is built, naming the registration, if `T` has none. Each also takes a `TopicDestination`/`QueueDestination` in place of the name convention.
 
 Use a **relative** `source` (`/parcels`) unless every consumer accepts an absolute URI: AWS.Messaging, for one, rejects an absolute `source`. The value is written exactly as given.
 
@@ -473,12 +487,13 @@ Single-type subscriptions can also override their serializer per registration vi
 
 ### What is supported
 
+- **JSON escaping.** The envelope is written with relaxed escaping, like JustSaying's default serializer: `application/cloudevents+json`, non-ASCII and HTML-sensitive characters are written as-is, in `data` too.
 - **Structured mode only.** The whole event is the message body (`application/cloudevents+json`); binary mode (attributes as SNS/SQS message attributes) is neither written nor read.
 - **No batch format.** A JSON array of events (`application/cloudevents-batch+json`) is not supported; publish and consume one event per message.
 - **Third-party consumers of a topic** should subscribe with SNS `RawMessageDelivery` enabled, so they receive the CloudEvent itself rather than the SNS notification wrapping it. JustSaying subscribers read either.
-- **Data.** JSON `data` is read inline, and JSON sent as `data_base64` is decoded and read the same way. Other media types, an event with both members, and a data-less event (`data` absent or `null`) fail handling — they are retried and then dead-lettered, never handed to a handler with no payload.
+- **Data.** JSON `data` is read inline, and JSON sent as `data_base64` is decoded and read the same way. The `datacontenttype` is checked for both: absent means JSON, and any non-JSON media type fails handling, even with inline `data`. On publish, `CloudEvent<T>` rejects a `dataContentType` that isn't a JSON media type. Other media types, an event with both members, and a data-less event (`data` absent or `null`) fail handling — they are retried and then dead-lettered, never handed to a handler with no payload.
 - **Validation on read.** An event must have `specversion` `1.0`, non-empty `id` and `type`, and a `source` that is a URI-reference; `time`, when present, must be RFC 3339 with an offset (a leap second, `23:59:60`, is rejected, as the CloudEvents SDK for .NET does). A registration whose `type` is known reads only events of that `type`. This applies alike to registrations that hand the handler a `CloudEvent<T>` and to those that hand it the bare `T`. An invalid event fails handling (retried, then dead-lettered) rather than reaching a handler half-populated.
-- **Extensions** must be named with lowercase letters and digits only (`tenantid`, not `TenantId` or `tenant-id`); `CloudEvent<T>` rejects anything else. An inbound integer or boolean extension is kept as its JSON text (`"42"`, `"true"`).
+- **Extensions** must be named with lowercase letters and digits only (`tenantid`, not `TenantId` or `tenant-id`), and have a non-null value (leave an unset attribute out); `CloudEvent<T>` rejects anything else, and keeps a read-only copy of the extensions it was given. An inbound integer or boolean extension is kept as its JSON text (`"42"`, `"true"`).
 
 ### Exactly-once on the CloudEvents id
 
@@ -502,6 +517,8 @@ s.ForQueue("parcels", q => q
 ```
 
 Both reach the same `IHandlerAsync<ParcelShipped>`. Registration order doesn't matter: on a multi-type queue the discriminators run in a fixed order — any added with `WithDiscriminator`, then the CloudEvents `type`, and the SNS `Subject` last — and the first to recognise a message decides its type. A CloudEvents publication also carries the payload's type name as its SNS `Subject`, but a CloudEvent is always routed by its `type`; one whose `type` isn't registered on the queue is unroutable rather than read as the native type.
+
+Both registrations share one handler pipeline, since a queue has one per message type. To customise it, call `WithMiddlewareConfiguration` on one of them; it then applies to both shapes. Configuring a different one on each throws when the bus is built.
 
 
 ## A subscription's middleware configuration must add the handler
@@ -549,6 +566,16 @@ s.ForQueue("orders", q => q
     .Handling<OrderCancelled>()
     .SubscribeToTopic<OrderPlaced>()
     .SubscribeToTopic(TopicDestination.Named("cancellations"), """{ "region": ["eu"] }"""));
+```
+
+The queue is created (or updated) once on startup, however many topics it's subscribed to. A topic owned by another AWS account is subscribed to by its account id, as `ForTopic<T>(t => t.WithTopicSourceAccount(...))` does; the callback overloads also take the filter policy:
+
+```csharp
+s.ForQueue("orders", q => q
+    .Handling<OrderPlaced>()
+    .SubscribeToTopic<OrderPlaced>(t => t
+        .WithTopicSourceAccount("111122223333")
+        .WithFilterPolicy(policy)));
 ```
 
 A multi-type queue addressed by URL or ARN can't be subscribed to topics (JustSaying never changes a queue it doesn't own), but it can use `WithQueueExistenceCheck()`, as a single-type one can.

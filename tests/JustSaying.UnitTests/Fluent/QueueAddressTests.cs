@@ -143,4 +143,19 @@ public class QueueAddressTests
     {
         Should.Throw<ArgumentException>(() => QueueAddress.FromArn(arn)).ParamName.ShouldBe("queueArn");
     }
+
+    [Test]
+    [Arguments("/123456789012/queue1")]
+    [Arguments("123456789012/queue1")]
+    [Arguments("queue1")]
+    public void RelativeUriThrowsArgumentException(string relativeUrl)
+    {
+        var queueUrl = new Uri(relativeUrl, UriKind.Relative);
+
+        var exception = Should.Throw<ArgumentException>(() => QueueAddress.FromUri(queueUrl));
+        exception.ParamName.ShouldBe("queueUrl");
+        exception.Message.ShouldContain("absolute URL");
+
+        Should.Throw<ArgumentException>(() => QueueDestination.FromUri(queueUrl)).ParamName.ShouldBe("queueUrl");
+    }
 }

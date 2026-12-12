@@ -63,6 +63,17 @@ internal static class CloudEventJsonReader
             throw new InvalidOperationException("The CloudEvent has both 'data' and 'data_base64' members, which CloudEvents forbids.");
         }
 
+        // Only JSON data can be read into a typed payload, however it travels. An event with no
+        // datacontenttype carries JSON (CloudEvents 1.0, JSON format); one that declares another media
+        // type doesn't, even when its inline data happens to be a JSON value (such as a string holding
+        // XML or plain text).
+        var dataContentType = GetString(root, "datacontenttype");
+        if ((hasData || hasBase64Data) && !CloudEventAttributes.IsJsonContentType(dataContentType))
+        {
+            throw new InvalidOperationException(
+                $"The CloudEvent carries {(hasData ? "'data'" : "'data_base64'")} of content type '{dataContentType}'; only JSON data can be read as {target.ToReadableName()}.");
+        }
+
         string dataJson;
         if (hasData)
         {
@@ -71,12 +82,11 @@ internal static class CloudEventJsonReader
         else if (hasBase64Data)
         {
             // Binary data travels base64-encoded; JSON data sent that way is decoded and read like inline
-            // data. Any other media type can't be read into a typed payload.
-            var dataContentType = GetString(root, "datacontenttype");
-            if (base64Data.ValueKind != JsonValueKind.String || !CloudEventAttributes.IsJsonContentType(dataContentType))
+            // data.
+            if (base64Data.ValueKind != JsonValueKind.String)
             {
                 throw new InvalidOperationException(
-                    $"The CloudEvent carries 'data_base64' of content type '{dataContentType}'; only JSON data can be read as {target.ToReadableName()}.");
+                    $"The CloudEvent's 'data_base64' is not a base64 string; only JSON data can be read as {target.ToReadableName()}.");
             }
 
             dataJson = Encoding.UTF8.GetString(base64Data.GetBytesFromBase64());

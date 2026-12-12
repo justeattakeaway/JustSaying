@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Text.Encodings.Web;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace JustSaying.CloudEvents;
@@ -9,6 +11,15 @@ namespace JustSaying.CloudEvents;
 internal static class CloudEventAttributes
 {
     public const string SpecVersion = "1.0";
+
+    // The envelope is JSON in a message body, never embedded in HTML, so the default encoder's HTML-safe
+    // escaping would only obscure it: '+' in application/cloudevents+json would be written as \u002B,
+    // and every non-ASCII character in the data, subject or extensions as a \u escape. The relaxed
+    // encoder still escapes what JSON requires (quotes, backslashes and control characters).
+    public static readonly JsonWriterOptions WriterOptions = new()
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
 
     // The CloudEvents 1.0 context attribute names, plus the JSON format's data members; everything else
     // at the top level of a structured-mode event is an extension attribute.
@@ -23,10 +34,17 @@ internal static class CloudEventAttributes
         "^([0-9]{4})-([0-9]{2})-([0-9]{2})[Tt]([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\\.([0-9]+))?(?:([Zz])|([+-])([0-9]{2}):([0-9]{2}))$",
         RegexOptions.CultureInvariant);
 
-    public static void ValidateExtensionNames(IReadOnlyDictionary<string, string> extensions, string parameterName)
+    /// <summary>
+    /// Validates extension attributes for publishing: each name must be valid in CloudEvents 1.0 and
+    /// not a spec-defined attribute, and each value must be set (an unset attribute is left out, never
+    /// written as <c>null</c>).
+    /// </summary>
+    public static void ValidateExtensions(IReadOnlyDictionary<string, string> extensions, string parameterName)
     {
-        foreach (var name in extensions.Keys)
+        foreach (var extension in extensions)
         {
+            var name = extension.Key;
+
             if (!IsValidExtensionName(name))
             {
                 throw new ArgumentException(
@@ -38,6 +56,13 @@ internal static class CloudEventAttributes
             {
                 throw new ArgumentException(
                     $"'{name}' is a CloudEvents context attribute, so it can't be used as an extension attribute name; set it through the CloudEvent<T> constructor instead.",
+                    parameterName);
+            }
+
+            if (extension.Value is null)
+            {
+                throw new ArgumentException(
+                    $"The CloudEvents extension attribute '{name}' has a null value; leave an unset attribute out rather than setting it to null.",
                     parameterName);
             }
         }
@@ -95,24 +120,13 @@ internal static class CloudEventAttributes
     }
 
     /// <summary>
-    /// Determines whether a <c>datacontenttype</c> describes JSON data (<c>application/json</c>,
-    /// <c>text/json</c> or any <c>+json</c> suffix type), which is the only data the serializers read.
-    /// An absent content type implies JSON in the CloudEvents JSON format.
+    /// Determines whether an inbound event's <c>datacontenttype</c> describes JSON data, which is the
+    /// only data the serializers read: a JSON media type as <see cref="JsonMediaType.IsJson"/> defines it
+    /// (the same rule a publication's content type is held to), or no content type at all, which
+    /// implies JSON in the CloudEvents JSON format.
     /// </summary>
     public static bool IsJsonContentType(string contentType)
-    {
-        if (string.IsNullOrEmpty(contentType))
-        {
-            return true;
-        }
-
-        var parametersStart = contentType.IndexOf(';');
-        var mediaType = (parametersStart >= 0 ? contentType.Substring(0, parametersStart) : contentType).Trim();
-
-        return mediaType.Equals("application/json", StringComparison.OrdinalIgnoreCase)
-               || mediaType.Equals("text/json", StringComparison.OrdinalIgnoreCase)
-               || mediaType.EndsWith("+json", StringComparison.OrdinalIgnoreCase);
-    }
+        => string.IsNullOrEmpty(contentType) || JsonMediaType.IsJson(contentType);
 
     private static bool IsValidExtensionName(string name)
     {

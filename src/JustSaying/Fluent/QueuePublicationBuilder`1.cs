@@ -1,5 +1,6 @@
 using Amazon;
 using JustSaying.AwsTools;
+using JustSaying.Extensions;
 using JustSaying.AwsTools.MessageHandling;
 using JustSaying.AwsTools.QueueCreation;
 using JustSaying.Messaging;
@@ -160,6 +161,14 @@ public sealed class QueuePublicationBuilder<T> : IPublicationBuilder<T> where T 
     /// and a <c>CloudEvent&lt;T&gt;</c> publication from one configure callback). The serializer,
     /// subject and queue name resolvers are not copied: they are the wrapper's own.
     /// </summary>
+    /// <summary>
+    /// An optional startup shared with other publications to the same queue, so it is created and its
+    /// attributes converged (or, for a pre-existing queue, its existence checked) once between them.
+    /// Internal extensibility seam used by wrapper publications (such as CloudEvents, which registers a
+    /// <c>T</c> and a <c>CloudEvent&lt;T&gt;</c> publication to one queue).
+    /// </summary>
+    internal SharedPublicationStartup SharedStartup { get; set; }
+
     internal void MirrorTo<TOther>(QueuePublicationBuilder<TOther> target)
         where TOther : class
     {
@@ -262,7 +271,7 @@ public sealed class QueuePublicationBuilder<T> : IPublicationBuilder<T> where T 
             writeConfiguration.QueueName = QueueNameResolver(config.QueueNamingConvention);
         }
         writeConfiguration.ApplyQueueNamingConvention<T>(config.QueueNamingConvention);
-        writeConfiguration.Validate($"queue publication for '{typeof(T)}' to queue '{writeConfiguration.QueueName}'");
+        writeConfiguration.Validate($"queue publication for '{typeof(T).ToReadableFullName()}' to queue '{writeConfiguration.QueueName}'");
 
         var regionEndpoint = RegionEndpoint.GetBySystemName(region);
         var sqsClient = proxy.GetAwsClientFactory().GetSqsClient(regionEndpoint);
@@ -278,7 +287,7 @@ public sealed class QueuePublicationBuilder<T> : IPublicationBuilder<T> where T 
         };
 
 #pragma warning disable 618
-        var sqsQueue = new SqsQueueByName(
+        var ownQueue = new SqsQueueByName(
             regionEndpoint,
             writeConfiguration.QueueName,
             sqsClient,
@@ -288,13 +297,13 @@ public sealed class QueuePublicationBuilder<T> : IPublicationBuilder<T> where T 
 
         var tags = _destination.Infrastructure?.Tags;
 
-        async Task StartupTask(CancellationToken cancellationToken)
+        async Task EnsureQueueAsync(CancellationToken cancellationToken)
         {
             // The queue is created and updated the same way as a subscription's, except that an existing
             // queue only converges the settings the destination declares: a point-to-point queue is
             // usually shared with a subscriber in another service, so the defaults are used to create
             // it, never to reset settings that subscriber owns.
-            var queueConfig = await sqsQueue.GetCurrentConfigurationAsync(cancellationToken).ConfigureAwait(false);
+            var queueConfig = await ownQueue.GetCurrentConfigurationAsync(cancellationToken).ConfigureAwait(false);
             if (queueConfig is null)
             {
                 queueConfig = writeConfiguration;
@@ -304,9 +313,19 @@ public sealed class QueuePublicationBuilder<T> : IPublicationBuilder<T> where T 
                 _destination.Infrastructure?.Apply(queueConfig);
             }
 
-            await sqsQueue.EnsureQueueAndErrorQueueExistAndAllAttributesAreUpdatedAsync(queueConfig, tags, cancellationToken).ConfigureAwait(false);
+            await ownQueue.EnsureQueueAndErrorQueueExistAndAllAttributesAreUpdatedAsync(queueConfig, tags, cancellationToken).ConfigureAwait(false);
+        }
 
-            eventPublisher.QueueUrl = sqsQueue.Uri;
+        // Publications sharing a queue (a CloudEvents registration's T and CloudEvent<T>) create it once.
+        var (sharedQueue, ensureQueue) = SharedStartup is null
+            ? (ownQueue, EnsureQueueAsync)
+            : SharedStartup.GetOrAdd($"queue:{writeConfiguration.QueueName}", ownQueue, EnsureQueueAsync);
+
+        async Task StartupTask(CancellationToken cancellationToken)
+        {
+            await ensureQueue(cancellationToken).ConfigureAwait(false);
+
+            eventPublisher.QueueUrl = sharedQueue.Uri;
         }
 
         bus.AddStartupTask(StartupTask);
@@ -342,14 +361,20 @@ public sealed class QueuePublicationBuilder<T> : IPublicationBuilder<T> where T 
         if (_shouldCheckQueueExistence)
         {
             var queue = new QueueAddressQueue(queueAddress, sqsClient);
-            bus.AddStartupTask(async cancellationToken =>
+
+            async Task CheckExistsAsync(CancellationToken cancellationToken)
             {
                 if (!await queue.ExistsAsync(cancellationToken).ConfigureAwait(false))
                 {
                     throw new InvalidOperationException(
                         $"SQS queue '{queue.QueueName}' with URL '{queue.Uri}' does not exist.");
                 }
-            });
+            }
+
+            // Publications sharing the queue (a CloudEvents registration's T and CloudEvent<T>) check it once.
+            bus.AddStartupTask(SharedStartup is null
+                ? CheckExistsAsync
+                : SharedStartup.GetOrAdd($"queue-exists:{queueAddress.QueueUrl.AbsoluteUri}", queue, CheckExistsAsync).Startup);
         }
 
         var eventPublisher = new SqsMessagePublisher(

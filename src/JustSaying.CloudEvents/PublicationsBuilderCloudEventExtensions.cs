@@ -11,7 +11,13 @@ namespace JustSaying.Fluent;
 /// and so registers two publications behind the scenes. The optional <c>configure</c> callback configures
 /// the bare <c>T</c> publication, and is mirrored onto the <see cref="CloudEvent{T}"/> one: every setting
 /// applies to both, and a callback that receives a message (an exception handler, a topic name
-/// customizer) receives the envelope's <see cref="CloudEvent{T}.Data"/>.
+/// customizer) receives the envelope's <see cref="CloudEvent{T}.Data"/>. The two publications share their
+/// topic or queue, which is created (and its attributes, policy and tags applied) once on startup.
+/// <para>
+/// The CloudEvents <c>type</c> can be stated at the registration or omitted, in which case the type
+/// mapped via <see cref="CloudEventOptions.MapType{TMessage}"/> is used (as for
+/// <c>HandlingCloudEvent&lt;T&gt;()</c>); with neither, the bus fails to build.
+/// </para>
 /// </remarks>
 public static class PublicationsBuilderCloudEventExtensions
 {
@@ -28,7 +34,10 @@ public static class PublicationsBuilderCloudEventExtensions
     /// </summary>
     /// <typeparam name="T">The type of the <c>data</c> payload.</typeparam>
     /// <param name="publications">The publications builder.</param>
-    /// <param name="type">The CloudEvents <c>type</c> written for this message.</param>
+    /// <param name="type">
+    /// The CloudEvents <c>type</c> written for this message, or <see langword="null"/> to use the type
+    /// mapped via <see cref="CloudEventOptions.MapType{TMessage}"/>.
+    /// </param>
     /// <param name="source">
     /// The CloudEvents <c>source</c> for messages published as the bare <typeparamref name="T"/>, or
     /// <see langword="null"/> to fall back to <c>CloudEventOptions.Source</c>. One of the two must be
@@ -45,18 +54,19 @@ public static class PublicationsBuilderCloudEventExtensions
     /// …), applied to both publish shapes.
     /// </param>
     /// <returns>The current <see cref="PublicationsBuilder"/>.</returns>
+    /// <exception cref="ArgumentException"><paramref name="type"/> is empty.</exception>
     [SuppressMessage("ApiDesign", "RS0027:API with optional parameter(s) should have the most parameters amongst its public overloads",
         Justification = "The TopicDestination overloads deliberately share this name; their leading parameter type disambiguates every call, and the API is unshipped (v9).")]
     public static PublicationsBuilder WithCloudEventTopic<T>(
         this PublicationsBuilder publications,
-        string type,
+        string type = null,
         Uri source = null,
         string topicName = null,
         Action<TopicPublicationBuilder<T>> configure = null)
         where T : class
     {
         if (publications is null) throw new ArgumentNullException(nameof(publications));
-        if (string.IsNullOrEmpty(type)) throw new ArgumentException("Parameter cannot be null or empty.", nameof(type));
+        ValidateType(type);
 
         // The bare-model publication: publishing a T writes a CloudEvent with defaulted metadata.
         TopicPublicationBuilder<T> bare = null;
@@ -68,7 +78,7 @@ public static class PublicationsBuilderCloudEventExtensions
             }
 
             configure?.Invoke(builder);
-            builder.SerializerOverride = resolver => resolver.ResolveCloudEventSerializationFactory().GetSerializer<T>(type, source);
+            builder.SerializerOverride = resolver => resolver.ResolveCloudEventSerializationFactory().GetSerializer<T>(type, source, nameof(WithCloudEventTopic));
             bare = builder;
         });
 
@@ -96,7 +106,10 @@ public static class PublicationsBuilderCloudEventExtensions
     /// </summary>
     /// <typeparam name="T">The type of the <c>data</c> payload.</typeparam>
     /// <param name="publications">The publications builder.</param>
-    /// <param name="type">The CloudEvents <c>type</c> written for this message.</param>
+    /// <param name="type">
+    /// The CloudEvents <c>type</c> written for this message, or <see langword="null"/> to use the type
+    /// mapped via <see cref="CloudEventOptions.MapType{TMessage}"/>.
+    /// </param>
     /// <param name="source">
     /// The CloudEvents <c>source</c> for messages published as the bare <typeparamref name="T"/>, or
     /// <see langword="null"/> to fall back to <c>CloudEventOptions.Source</c>. One of the two must be
@@ -113,18 +126,19 @@ public static class PublicationsBuilderCloudEventExtensions
     /// publish shapes.
     /// </param>
     /// <returns>The current <see cref="PublicationsBuilder"/>.</returns>
+    /// <exception cref="ArgumentException"><paramref name="type"/> is empty.</exception>
     [SuppressMessage("ApiDesign", "RS0027:API with optional parameter(s) should have the most parameters amongst its public overloads",
         Justification = "The QueueDestination overloads deliberately share this name; their leading parameter type disambiguates every call, and the API is unshipped (v9).")]
     public static PublicationsBuilder WithCloudEventQueue<T>(
         this PublicationsBuilder publications,
-        string type,
+        string type = null,
         Uri source = null,
         string queueName = null,
         Action<QueuePublicationBuilder<T>> configure = null)
         where T : class
     {
         if (publications is null) throw new ArgumentNullException(nameof(publications));
-        if (string.IsNullOrEmpty(type)) throw new ArgumentException("Parameter cannot be null or empty.", nameof(type));
+        ValidateType(type);
 
         // The bare-model publication: publishing a T writes a CloudEvent with defaulted metadata.
         QueuePublicationBuilder<T> bare = null;
@@ -136,7 +150,7 @@ public static class PublicationsBuilderCloudEventExtensions
             }
 
             configure?.Invoke(builder);
-            builder.SerializerOverride = resolver => resolver.ResolveCloudEventSerializationFactory().GetSerializer<T>(type, source);
+            builder.SerializerOverride = resolver => resolver.ResolveCloudEventSerializationFactory().GetSerializer<T>(type, source, nameof(WithCloudEventQueue));
             bare = builder;
         });
 
@@ -146,6 +160,55 @@ public static class PublicationsBuilderCloudEventExtensions
 
         return publications;
     }
+
+    /// <summary>
+    /// Registers a topic publication that writes messages of type <typeparamref name="T"/> as
+    /// structured-mode CloudEvents, with the CloudEvents <c>type</c> mapped via
+    /// <see cref="CloudEventOptions.MapType{TMessage}"/>. See
+    /// <see cref="WithCloudEventTopic{T}(PublicationsBuilder, string, Uri, string, Action{TopicPublicationBuilder{T}})"/>.
+    /// </summary>
+    /// <typeparam name="T">The type of the <c>data</c> payload.</typeparam>
+    /// <param name="publications">The publications builder.</param>
+    /// <param name="configure">
+    /// A delegate to configure the publication (exception handlers, middleware, compression, …),
+    /// applied to both publish shapes.
+    /// </param>
+    /// <returns>The current <see cref="PublicationsBuilder"/>.</returns>
+    public static PublicationsBuilder WithCloudEventTopic<T>(
+        this PublicationsBuilder publications,
+        Action<TopicPublicationBuilder<T>> configure)
+        where T : class
+        => publications.WithCloudEventTopic(type: null, source: null, topicName: null, configure: configure);
+
+    /// <summary>
+    /// Registers a publication that writes messages of type <typeparamref name="T"/> as
+    /// structured-mode CloudEvents to a topic described by a <see cref="TopicDestination"/> destination,
+    /// with the CloudEvents <c>type</c> mapped via <see cref="CloudEventOptions.MapType{TMessage}"/>.
+    /// See <see cref="WithCloudEventTopic{T}(PublicationsBuilder, TopicDestination, string)"/>.
+    /// </summary>
+    /// <typeparam name="T">The type of the <c>data</c> payload.</typeparam>
+    /// <param name="publications">The publications builder.</param>
+    /// <param name="destination">The topic to publish to.</param>
+    /// <returns>The current <see cref="PublicationsBuilder"/>.</returns>
+    public static PublicationsBuilder WithCloudEventTopic<T>(
+        this PublicationsBuilder publications,
+        TopicDestination destination)
+        where T : class
+        => publications.WithCloudEventTopic<T>(destination, null, null, null);
+
+    /// <inheritdoc cref="WithCloudEventTopic{T}(PublicationsBuilder, TopicDestination)"/>
+    /// <param name="publications">The publications builder.</param>
+    /// <param name="destination">The topic to publish to.</param>
+    /// <param name="configure">
+    /// A delegate to configure the publication (exception handlers, middleware, compression, …),
+    /// applied to both publish shapes.
+    /// </param>
+    public static PublicationsBuilder WithCloudEventTopic<T>(
+        this PublicationsBuilder publications,
+        TopicDestination destination,
+        Action<TopicPublicationBuilder<T>> configure)
+        where T : class
+        => publications.WithCloudEventTopic(destination, null, null, configure);
 
     /// <summary>
     /// Registers a publication that writes messages of type <typeparamref name="T"/> as
@@ -158,7 +221,10 @@ public static class PublicationsBuilderCloudEventExtensions
     /// <typeparam name="T">The type of the <c>data</c> payload.</typeparam>
     /// <param name="publications">The publications builder.</param>
     /// <param name="destination">The topic to publish to.</param>
-    /// <param name="type">The CloudEvents <c>type</c> written for this message.</param>
+    /// <param name="type">
+    /// The CloudEvents <c>type</c> written for this message, or <see langword="null"/> to use the type
+    /// mapped via <see cref="CloudEventOptions.MapType{TMessage}"/>.
+    /// </param>
     /// <returns>The current <see cref="PublicationsBuilder"/>.</returns>
     public static PublicationsBuilder WithCloudEventTopic<T>(
         this PublicationsBuilder publications,
@@ -170,7 +236,10 @@ public static class PublicationsBuilderCloudEventExtensions
     /// <inheritdoc cref="WithCloudEventTopic{T}(PublicationsBuilder, TopicDestination, string)"/>
     /// <param name="publications">The publications builder.</param>
     /// <param name="destination">The topic to publish to.</param>
-    /// <param name="type">The CloudEvents <c>type</c> written for this message.</param>
+    /// <param name="type">
+    /// The CloudEvents <c>type</c> written for this message, or <see langword="null"/> to use the type
+    /// mapped via <see cref="CloudEventOptions.MapType{TMessage}"/>.
+    /// </param>
     /// <param name="source">The CloudEvents <c>source</c> for messages published as the bare <typeparamref name="T"/>.</param>
     public static PublicationsBuilder WithCloudEventTopic<T>(
         this PublicationsBuilder publications,
@@ -183,7 +252,10 @@ public static class PublicationsBuilderCloudEventExtensions
     /// <inheritdoc cref="WithCloudEventTopic{T}(PublicationsBuilder, TopicDestination, string)"/>
     /// <param name="publications">The publications builder.</param>
     /// <param name="destination">The topic to publish to.</param>
-    /// <param name="type">The CloudEvents <c>type</c> written for this message.</param>
+    /// <param name="type">
+    /// The CloudEvents <c>type</c> written for this message, or <see langword="null"/> to use the type
+    /// mapped via <see cref="CloudEventOptions.MapType{TMessage}"/>.
+    /// </param>
     /// <param name="source">The CloudEvents <c>source</c> for messages published as the bare <typeparamref name="T"/>.</param>
     /// <param name="configure">
     /// A delegate to configure the publication (exception handlers, middleware, compression, …),
@@ -199,13 +271,13 @@ public static class PublicationsBuilderCloudEventExtensions
     {
         if (publications is null) throw new ArgumentNullException(nameof(publications));
         if (destination is null) throw new ArgumentNullException(nameof(destination));
-        if (string.IsNullOrEmpty(type)) throw new ArgumentException("Parameter cannot be null or empty.", nameof(type));
+        ValidateType(type);
 
         TopicPublicationBuilder<T> bare = null;
         publications.WithTopic<T>(destination, builder =>
         {
             configure?.Invoke(builder);
-            builder.SerializerOverride = resolver => resolver.ResolveCloudEventSerializationFactory().GetSerializer<T>(type, source);
+            builder.SerializerOverride = resolver => resolver.ResolveCloudEventSerializationFactory().GetSerializer<T>(type, source, nameof(WithCloudEventTopic));
             bare = builder;
         });
 
@@ -216,6 +288,55 @@ public static class PublicationsBuilderCloudEventExtensions
 
         return publications;
     }
+
+    /// <summary>
+    /// Registers a point-to-point queue publication that writes messages of type
+    /// <typeparamref name="T"/> as structured-mode CloudEvents, with the CloudEvents <c>type</c> mapped
+    /// via <see cref="CloudEventOptions.MapType{TMessage}"/>. See
+    /// <see cref="WithCloudEventQueue{T}(PublicationsBuilder, string, Uri, string, Action{QueuePublicationBuilder{T}})"/>.
+    /// </summary>
+    /// <typeparam name="T">The type of the <c>data</c> payload.</typeparam>
+    /// <param name="publications">The publications builder.</param>
+    /// <param name="configure">
+    /// A delegate to configure the publication (middleware, compression, …), applied to both publish
+    /// shapes.
+    /// </param>
+    /// <returns>The current <see cref="PublicationsBuilder"/>.</returns>
+    public static PublicationsBuilder WithCloudEventQueue<T>(
+        this PublicationsBuilder publications,
+        Action<QueuePublicationBuilder<T>> configure)
+        where T : class
+        => publications.WithCloudEventQueue(type: null, source: null, queueName: null, configure: configure);
+
+    /// <summary>
+    /// Registers a publication that writes messages of type <typeparamref name="T"/> as
+    /// structured-mode CloudEvents to a queue described by a <see cref="QueueDestination"/> destination,
+    /// with the CloudEvents <c>type</c> mapped via <see cref="CloudEventOptions.MapType{TMessage}"/>.
+    /// See <see cref="WithCloudEventQueue{T}(PublicationsBuilder, QueueDestination, string)"/>.
+    /// </summary>
+    /// <typeparam name="T">The type of the <c>data</c> payload.</typeparam>
+    /// <param name="publications">The publications builder.</param>
+    /// <param name="destination">The queue to publish to.</param>
+    /// <returns>The current <see cref="PublicationsBuilder"/>.</returns>
+    public static PublicationsBuilder WithCloudEventQueue<T>(
+        this PublicationsBuilder publications,
+        QueueDestination destination)
+        where T : class
+        => publications.WithCloudEventQueue<T>(destination, null, null, null);
+
+    /// <inheritdoc cref="WithCloudEventQueue{T}(PublicationsBuilder, QueueDestination)"/>
+    /// <param name="publications">The publications builder.</param>
+    /// <param name="destination">The queue to publish to.</param>
+    /// <param name="configure">
+    /// A delegate to configure the publication (middleware, compression, …), applied to both publish
+    /// shapes.
+    /// </param>
+    public static PublicationsBuilder WithCloudEventQueue<T>(
+        this PublicationsBuilder publications,
+        QueueDestination destination,
+        Action<QueuePublicationBuilder<T>> configure)
+        where T : class
+        => publications.WithCloudEventQueue(destination, null, null, configure);
 
     /// <summary>
     /// Registers a publication that writes messages of type <typeparamref name="T"/> as
@@ -229,7 +350,10 @@ public static class PublicationsBuilderCloudEventExtensions
     /// <typeparam name="T">The type of the <c>data</c> payload.</typeparam>
     /// <param name="publications">The publications builder.</param>
     /// <param name="destination">The queue to publish to.</param>
-    /// <param name="type">The CloudEvents <c>type</c> written for this message.</param>
+    /// <param name="type">
+    /// The CloudEvents <c>type</c> written for this message, or <see langword="null"/> to use the type
+    /// mapped via <see cref="CloudEventOptions.MapType{TMessage}"/>.
+    /// </param>
     /// <returns>The current <see cref="PublicationsBuilder"/>.</returns>
     public static PublicationsBuilder WithCloudEventQueue<T>(
         this PublicationsBuilder publications,
@@ -241,7 +365,10 @@ public static class PublicationsBuilderCloudEventExtensions
     /// <inheritdoc cref="WithCloudEventQueue{T}(PublicationsBuilder, QueueDestination, string)"/>
     /// <param name="publications">The publications builder.</param>
     /// <param name="destination">The queue to publish to.</param>
-    /// <param name="type">The CloudEvents <c>type</c> written for this message.</param>
+    /// <param name="type">
+    /// The CloudEvents <c>type</c> written for this message, or <see langword="null"/> to use the type
+    /// mapped via <see cref="CloudEventOptions.MapType{TMessage}"/>.
+    /// </param>
     /// <param name="source">The CloudEvents <c>source</c> for messages published as the bare <typeparamref name="T"/>.</param>
     public static PublicationsBuilder WithCloudEventQueue<T>(
         this PublicationsBuilder publications,
@@ -254,7 +381,10 @@ public static class PublicationsBuilderCloudEventExtensions
     /// <inheritdoc cref="WithCloudEventQueue{T}(PublicationsBuilder, QueueDestination, string)"/>
     /// <param name="publications">The publications builder.</param>
     /// <param name="destination">The queue to publish to.</param>
-    /// <param name="type">The CloudEvents <c>type</c> written for this message.</param>
+    /// <param name="type">
+    /// The CloudEvents <c>type</c> written for this message, or <see langword="null"/> to use the type
+    /// mapped via <see cref="CloudEventOptions.MapType{TMessage}"/>.
+    /// </param>
     /// <param name="source">The CloudEvents <c>source</c> for messages published as the bare <typeparamref name="T"/>.</param>
     /// <param name="configure">
     /// A delegate to configure the publication (middleware, compression, …), applied to both publish
@@ -270,13 +400,13 @@ public static class PublicationsBuilderCloudEventExtensions
     {
         if (publications is null) throw new ArgumentNullException(nameof(publications));
         if (destination is null) throw new ArgumentNullException(nameof(destination));
-        if (string.IsNullOrEmpty(type)) throw new ArgumentException("Parameter cannot be null or empty.", nameof(type));
+        ValidateType(type);
 
         QueuePublicationBuilder<T> bare = null;
         publications.WithQueue<T>(destination, builder =>
         {
             configure?.Invoke(builder);
-            builder.SerializerOverride = resolver => resolver.ResolveCloudEventSerializationFactory().GetSerializer<T>(type, source);
+            builder.SerializerOverride = resolver => resolver.ResolveCloudEventSerializationFactory().GetSerializer<T>(type, source, nameof(WithCloudEventQueue));
             bare = builder;
         });
 
@@ -287,10 +417,19 @@ public static class PublicationsBuilderCloudEventExtensions
         return publications;
     }
 
+    // null means "use the mapped type"; an explicit empty type is a mistake rather than a fallback.
+    private static void ValidateType(string type)
+    {
+        if (type is { Length: 0 }) throw new ArgumentException("Parameter cannot be empty; pass null to use the type mapped via CloudEventOptions.MapType<T>(...).", nameof(type));
+    }
+
     private static void ConfigureEnvelope<T>(TopicPublicationBuilder<T> bare, TopicPublicationBuilder<CloudEvent<T>> envelope, string type, Uri source)
         where T : class
     {
         bare.MirrorTo(envelope, cloudEvent => cloudEvent.Data);
+
+        // Both shapes publish to one topic, so it is created, and its policy and tags applied, once.
+        envelope.SharedStartup = bare.SharedStartup ??= new SharedPublicationStartup();
 
         // Applied only when no name is set (by the destination, topicName or the configure callback).
         envelope.TopicNameResolver = convention => convention.TopicName<T>();
@@ -302,6 +441,10 @@ public static class PublicationsBuilderCloudEventExtensions
         where T : class
     {
         bare.MirrorTo(envelope);
+
+        // Both shapes publish to one queue, so it is created and its attributes converged (or, for a
+        // pre-existing queue, its existence checked) once.
+        envelope.SharedStartup = bare.SharedStartup ??= new SharedPublicationStartup();
 
         // Applied only when no name is set (by the destination, queueName or the configure callback).
         envelope.QueueNameResolver = convention => convention.QueueName<T>();

@@ -75,6 +75,14 @@ public sealed class TopicPublicationBuilder<T> : IPublicationBuilder<T> where T 
     internal Func<JustSaying.Naming.ITopicNamingConvention, string> TopicNameResolver { get; set; }
 
     /// <summary>
+    /// An optional startup shared with other publications to the same topic, so it is created (and its
+    /// policy and tags applied) once between them. Internal extensibility seam used by wrapper
+    /// publications (such as CloudEvents, which registers a <c>T</c> and a <c>CloudEvent&lt;T&gt;</c>
+    /// publication to one topic).
+    /// </summary>
+    internal SharedPublicationStartup SharedStartup { get; set; }
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="TopicPublicationBuilder{T}"/> class.
     /// </summary>
     internal TopicPublicationBuilder()
@@ -341,7 +349,8 @@ public sealed class TopicPublicationBuilder<T> : IPublicationBuilder<T> where T 
                 exceptionBatchHandler,
                 serviceResolver: _serviceResolver,
                 serializerFactory: SerializerOverride,
-                subjectResolver: SubjectResolver);
+                subjectResolver: SubjectResolver,
+                sharedStartup: SharedStartup);
 
         var topicName = TopicName ?? _destination.Name;
         if (string.IsNullOrEmpty(topicName) && TopicNameResolver is not null)

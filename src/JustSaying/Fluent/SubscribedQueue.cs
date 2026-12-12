@@ -14,7 +14,7 @@ internal sealed class SubscribedQueue
         string accountId,
         string queueName,
         string destination,
-        IReadOnlyCollection<Type> messageTypes,
+        IReadOnlyCollection<SubscribedMessageType> messageTypes,
         bool isMultiType,
         IReadOnlyCollection<SubscribedTopic> topics)
     {
@@ -48,9 +48,10 @@ internal sealed class SubscribedQueue
     public string Destination { get; }
 
     /// <summary>
-    /// Gets the message types the subscription reads from the queue.
+    /// Gets the message types the subscription reads from the queue, one per registration (so a type
+    /// registered twice on a multi-type queue, for example natively and as CloudEvents data, appears twice).
     /// </summary>
-    public IReadOnlyCollection<Type> MessageTypes { get; }
+    public IReadOnlyCollection<SubscribedMessageType> MessageTypes { get; }
 
     /// <summary>
     /// Gets whether the subscription is a multi-type queue subscription.
@@ -70,7 +71,7 @@ internal sealed class SubscribedQueue
     public static SubscribedQueue Owned(
         string region,
         string queueName,
-        IReadOnlyCollection<Type> messageTypes,
+        IReadOnlyCollection<SubscribedMessageType> messageTypes,
         bool isMultiType,
         IReadOnlyCollection<SubscribedTopic> topics)
         => new(region, null, queueName, $"\"{queueName}\"", messageTypes, isMultiType, topics);
@@ -85,7 +86,7 @@ internal sealed class SubscribedQueue
     public static SubscribedQueue Addressed(
         QueueAddressQueue queue,
         string busRegion,
-        IReadOnlyCollection<Type> messageTypes,
+        IReadOnlyCollection<SubscribedMessageType> messageTypes,
         bool isMultiType)
     {
         var region = string.Equals(queue.RegionSystemName, "unknown", StringComparison.Ordinal) ? busRegion : queue.RegionSystemName;
@@ -116,7 +117,7 @@ internal sealed class SubscribedQueue
     /// </summary>
     public string GetConflictWith(SubscribedQueue existing)
     {
-        if (!IsMultiType && !existing.IsMultiType && MessageTypes.Single() == existing.MessageTypes.Single())
+        if (!IsMultiType && !existing.IsMultiType && MessageTypes.Single().Type == existing.MessageTypes.Single().Type)
         {
             // The same type read through several topics (or a topic and the queue itself) is safe, as every
             // reader reads the right type. The same type from the same source is the same subscription twice.
@@ -133,7 +134,10 @@ internal sealed class SubscribedQueue
         }
 
         var owned = existing.IsOwned ? existing : IsOwned ? this : existing;
-        var allTypes = existing.MessageTypes.Concat(MessageTypes).Distinct().ToList();
+        // Each registration as it is spelled on a multi-type queue: a CloudEvents registration isn't
+        // Handling<CloudEvent<T>>() (which would read the envelope with the app's own serializer) but
+        // HandlingCloudEvent<T>() or HandlingCloudEventData<T>().
+        var allHandlingCalls = existing.MessageTypes.Concat(MessageTypes).Select(type => type.HandlingCall).Distinct(StringComparer.Ordinal).ToList();
         var allTopics = new List<SubscribedTopic>();
         foreach (var topic in existing.Topics.Concat(Topics))
         {
@@ -149,7 +153,7 @@ internal sealed class SubscribedQueue
                    ? "Subscribe to the queue once, handling every type it carries: "
                    : "Subscribe to the queue once, handling every type it carries and subscribing it to every topic: ") +
                $"ForQueue({owned.Destination}, q => q" +
-               string.Concat(allTypes.Select(type => $".Handling<{type.ToReadableName()}>()")) +
+               string.Concat(allHandlingCalls) +
                string.Concat(allTopics.Select(topic => topic.ToSubscribeCall())) +
                ").";
     }
@@ -158,14 +162,57 @@ internal sealed class SubscribedQueue
     {
         if (subscription.IsMultiType)
         {
-            return $"a multi-type subscription ({string.Join(", ", subscription.MessageTypes.Select(type => $"'{type.ToReadableName()}'"))})";
+            return $"a multi-type subscription ({string.Join(", ", subscription.MessageTypes.Select(type => $"'{type.Type.ToReadableName()}'").Distinct(StringComparer.Ordinal))})";
         }
 
-        var description = $"'{subscription.MessageTypes.Single().ToReadableName()}'";
+        var description = $"'{subscription.MessageTypes.Single().Type.ToReadableName()}'";
         return subscription.Topics.Count == 0
             ? description
             : $"{description} from topic '{subscription.Topics.Single().Name}'";
     }
+}
+
+/// <summary>
+/// A message type a subscription reads from its queue, with how it is registered on a multi-type queue.
+/// </summary>
+internal sealed class SubscribedMessageType
+{
+    /// <summary>
+    /// Initializes a new instance of the <see cref="SubscribedMessageType"/> class.
+    /// </summary>
+    /// <param name="type">The message type the handler receives.</param>
+    /// <param name="handlingCall">
+    /// How the registration is spelled on a multi-type queue, for example <c>.Handling&lt;Order&gt;()</c>,
+    /// or <see langword="null"/> to derive it from <paramref name="type"/>.
+    /// </param>
+    public SubscribedMessageType(Type type, string handlingCall = null)
+    {
+        Type = type ?? throw new ArgumentNullException(nameof(type));
+        HandlingCall = handlingCall ?? DefaultHandlingCall(type);
+    }
+
+    public Type Type { get; }
+
+    public string HandlingCall { get; }
+
+    /// <summary>
+    /// Spells a registration's call with an optional quoted wire type name, for example
+    /// <c>.HandlingCloudEvent&lt;Order&gt;("com.example.order")</c>.
+    /// </summary>
+    public static string FormatCall(string method, Type type, string typeName)
+        => typeName is null
+            ? $".{method}<{type.ToReadableName()}>()"
+            : $".{method}<{type.ToReadableName()}>(\"{typeName.Replace("\\", "\\\\").Replace("\"", "\\\"")}\")";
+
+    // A plain registration of the CloudEvents envelope can't be suggested as Handling<CloudEvent<T>>():
+    // that reads the envelope with the app's own serializer. Its multi-type counterpart is
+    // HandlingCloudEvent<T>() (the type is matched by name, as JustSaying can't reference the package).
+    private static string DefaultHandlingCall(Type type)
+        => type.IsGenericType && type.GetGenericTypeDefinition().FullName == CloudEventTypeName
+            ? FormatCall("HandlingCloudEvent", type.GetGenericArguments()[0], null)
+            : FormatCall(nameof(MultiTypeQueueSubscriptionBuilder.Handling), type, null);
+
+    private const string CloudEventTypeName = "JustSaying.CloudEvents.CloudEvent`1";
 }
 
 /// <summary>
@@ -187,7 +234,13 @@ internal sealed class SubscribedTopic(string name, string sourceAccount, Type co
            && string.Equals(SourceAccount ?? string.Empty, other.SourceAccount ?? string.Empty, StringComparison.Ordinal);
 
     public string ToSubscribeCall()
-        => ConventionType is not null
-            ? $".{nameof(MultiTypeQueueSubscriptionBuilder.SubscribeToTopic)}<{ConventionType.ToReadableName()}>()"
-            : $".{nameof(MultiTypeQueueSubscriptionBuilder.SubscribeToTopic)}({nameof(TopicDestination)}.{nameof(TopicDestination.Named)}(\"{Name}\"))";
+    {
+        var sourceAccount = string.IsNullOrEmpty(SourceAccount)
+            ? string.Empty
+            : $", t => t.{nameof(MultiTypeTopicSubscriptionBuilder.WithTopicSourceAccount)}(\"{SourceAccount}\")";
+
+        return ConventionType is not null
+            ? $".{nameof(MultiTypeQueueSubscriptionBuilder.SubscribeToTopic)}<{ConventionType.ToReadableName()}>({(sourceAccount.Length == 0 ? string.Empty : sourceAccount.Substring(2))})"
+            : $".{nameof(MultiTypeQueueSubscriptionBuilder.SubscribeToTopic)}({nameof(TopicDestination)}.{nameof(TopicDestination.Named)}(\"{Name}\"){sourceAccount})";
+    }
 }

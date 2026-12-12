@@ -61,12 +61,12 @@ public sealed class CloudEventEnvelopeBodySerializer<T> : IMessageBodySerializer
 
         // An event read from another producer keeps its extensions verbatim, so the names are checked
         // here too: one invalid name makes the whole event unreadable to other CloudEvents consumers.
-        CloudEventAttributes.ValidateExtensionNames(message.Extensions, nameof(message));
+        CloudEventAttributes.ValidateExtensions(message.Extensions, nameof(message));
 
         var dataJson = _dataSerializer.Serialize(message.Data);
 
         using var stream = new MemoryStream();
-        using (var writer = new Utf8JsonWriter(stream))
+        using (var writer = new Utf8JsonWriter(stream, CloudEventAttributes.WriterOptions))
         {
             writer.WriteStartObject();
             writer.WriteString("specversion", CloudEventAttributes.SpecVersion);
@@ -156,6 +156,6 @@ public sealed class CloudEventEnvelopeBodySerializer<T> : IMessageBodySerializer
             extensions,
             CloudEventJsonReader.GetString(root, "datacontenttype"),
             CloudEventJsonReader.GetUri(root, "dataschema"),
-            validateExtensions: false);
+            validate: false);
     }
 }

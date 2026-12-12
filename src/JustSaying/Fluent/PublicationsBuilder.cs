@@ -137,10 +137,29 @@ public sealed class PublicationsBuilder
     /// <returns>The current <see cref="PublicationsBuilder"/>.</returns>
     /// <exception cref="ArgumentNullException"></exception>
     public PublicationsBuilder WithQueueUrl<T>(string queueUrl, Action<QueuePublicationBuilder<T>> configure) where T : class
+        => WithQueueUrl<T>(queueUrl, regionName: null, configure);
+
+    /// <summary>
+    /// Configures a publisher for a pre-existing queue in a given region — for a queue URL that doesn't
+    /// say its region (such as a local emulator's), as <see cref="SubscriptionsBuilder.ForQueueUrl{T}"/> does.
+    /// </summary>
+    /// <param name="queueUrl">The URL of the queue to publish to.</param>
+    /// <param name="regionName">
+    /// The AWS region the queue is in, or <see langword="null"/> to infer it from the URL. It must agree
+    /// with a region the URL states.
+    /// </param>
+    /// <param name="configure">An optional delegate to configure a queue publication.</param>
+    /// <typeparam name="T">The type of the message to publish to.</typeparam>
+    /// <returns>The current <see cref="PublicationsBuilder"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="queueUrl"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="queueUrl"/> is not an absolute SQS queue URL, or <paramref name="regionName"/> contradicts the region in it.
+    /// </exception>
+    public PublicationsBuilder WithQueueUrl<T>(string queueUrl, string regionName, Action<QueuePublicationBuilder<T>> configure = null) where T : class
     {
         if (queueUrl == null) throw new ArgumentNullException(nameof(queueUrl));
 
-        return WithQueue(QueueDestination.FromUrl(queueUrl), configure);
+        return WithQueue(QueueDestination.FromUrl(queueUrl, regionName), configure);
     }
 
     /// <summary>
@@ -162,10 +181,29 @@ public sealed class PublicationsBuilder
     /// <returns>The current <see cref="PublicationsBuilder"/>.</returns>
     /// <exception cref="ArgumentNullException"></exception>
     public PublicationsBuilder WithQueueUri<T>(Uri queueUrl, Action<QueuePublicationBuilder<T>> configure) where T : class
+        => WithQueueUri<T>(queueUrl, regionName: null, configure);
+
+    /// <summary>
+    /// Configures a publisher for a pre-existing queue in a given region — for a queue URL that doesn't
+    /// say its region (such as a local emulator's), as <see cref="SubscriptionsBuilder.ForQueueUri{T}"/> does.
+    /// </summary>
+    /// <param name="queueUrl">The URL of the queue to publish to.</param>
+    /// <param name="regionName">
+    /// The AWS region the queue is in, or <see langword="null"/> to infer it from the URL. It must agree
+    /// with a region the URL states.
+    /// </param>
+    /// <param name="configure">An optional delegate to configure a queue publication.</param>
+    /// <typeparam name="T">The type of the message to publish to.</typeparam>
+    /// <returns>The current <see cref="PublicationsBuilder"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="queueUrl"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="queueUrl"/> is not an absolute SQS queue URL, or <paramref name="regionName"/> contradicts the region in it.
+    /// </exception>
+    public PublicationsBuilder WithQueueUri<T>(Uri queueUrl, string regionName, Action<QueuePublicationBuilder<T>> configure = null) where T : class
     {
         if (queueUrl == null) throw new ArgumentNullException(nameof(queueUrl));
 
-        return WithQueue(QueueDestination.FromUri(queueUrl), configure);
+        return WithQueue(QueueDestination.FromUri(queueUrl, regionName), configure);
     }
 
     /// <summary>

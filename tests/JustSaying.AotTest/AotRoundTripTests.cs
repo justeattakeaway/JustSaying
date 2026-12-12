@@ -192,17 +192,14 @@ public sealed class AotRoundTripTests
 
         // Registered before AddJustSaying so its serialization factory wins the TryAdd there; the
         // source-generated options keep the data payload Native AOT-safe.
-        services.AddJustSayingCloudEvents(
-            options =>
-            {
-                options.Source = new Uri("https://orders.example.com/");
-                options.DataContentType = "application/vnd.example.order+json";
-                options.WithCloudEventType<OrderPlaced>("com.example.orders.placed");
-            },
-            new JsonSerializerOptions(SystemTextJsonMessageBodySerializer.DefaultJsonSerializerOptions)
-            {
-                TypeInfoResolver = AotTestSerializerContext.Default,
-            });
+        services.AddJustSayingCloudEvents(options =>
+        {
+            options.Source = new Uri("https://orders.example.com/");
+            options.DataContentType = "application/vnd.example.order+json";
+            options.MapType<OrderPlaced>("com.example.orders.placed");
+            options.DataSerializationFactory = CreateSerializationFactory();
+            options.UseAsDefault = true;
+        });
 
         services.AddJustSaying(config =>
         {

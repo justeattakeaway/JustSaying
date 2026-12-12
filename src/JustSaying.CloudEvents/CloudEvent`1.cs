@@ -16,10 +16,17 @@ public sealed class CloudEvent<T> where T : class
     /// <paramref name="source"/> and <paramref name="type"/> are normally supplied by the serializer
     /// (or, when publishing, defaulted from configuration); set them explicitly to control the envelope.
     /// </summary>
+    /// <remarks>
+    /// <paramref name="extensions"/> is copied, so changing the dictionary passed in afterwards doesn't
+    /// change the event (or get past the validation of its names and values).
+    /// </remarks>
     /// <exception cref="ArgumentNullException"><paramref name="data"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">
-    /// An extension attribute name isn't valid in CloudEvents 1.0: it must consist of lowercase letters
-    /// (<c>a</c>–<c>z</c>) and digits only, and must not be a spec-defined attribute name.
+    /// An extension attribute name isn't valid in CloudEvents 1.0 (it must consist of lowercase letters
+    /// (<c>a</c>–<c>z</c>) and digits only, and must not be a spec-defined attribute name), an extension
+    /// attribute's value is <see langword="null"/> (leave the attribute out instead), or
+    /// <paramref name="dataContentType"/> is set but isn't a JSON media type (<c>*/json</c> or a
+    /// <c>+json</c> suffix): the <c>data</c> is always written as JSON.
     /// </exception>
     public CloudEvent(
         T data,
@@ -31,12 +38,13 @@ public sealed class CloudEvent<T> where T : class
         IReadOnlyDictionary<string, string> extensions = null,
         string dataContentType = null,
         Uri dataSchema = null)
-        : this(data, id, source, type, time, subject, extensions, dataContentType, dataSchema, validateExtensions: true)
+        : this(data, id, source, type, time, subject, extensions, dataContentType, dataSchema, validate: true)
     {
     }
 
     // An inbound event's extensions are preserved as the producer wrote them, even when a name isn't
-    // valid, rather than failing to read the event; republishing it is what rejects the bad name.
+    // valid, rather than failing to read the event; republishing it is what rejects the bad name. Its
+    // datacontenttype has already been checked by the reader, which only reads JSON data.
     internal CloudEvent(
         T data,
         string id,
@@ -47,7 +55,7 @@ public sealed class CloudEvent<T> where T : class
         IReadOnlyDictionary<string, string> extensions,
         string dataContentType,
         Uri dataSchema,
-        bool validateExtensions)
+        bool validate)
     {
         Data = data ?? throw new ArgumentNullException(nameof(data));
         Id = id;
@@ -57,12 +65,37 @@ public sealed class CloudEvent<T> where T : class
         Subject = subject;
         DataContentType = dataContentType;
         DataSchema = dataSchema;
-        Extensions = extensions ?? EmptyExtensions;
+        Extensions = Copy(extensions);
 
-        if (validateExtensions)
+        if (validate)
         {
-            CloudEventAttributes.ValidateExtensionNames(Extensions, nameof(extensions));
+            CloudEventAttributes.ValidateExtensions(Extensions, nameof(extensions));
+
+            if (!string.IsNullOrEmpty(dataContentType) && !JsonMediaType.IsJson(dataContentType))
+            {
+                throw new ArgumentException(
+                    $"The CloudEvents datacontenttype must be a JSON media type (such as application/json), but was '{dataContentType}'.",
+                    nameof(dataContentType));
+            }
         }
+    }
+
+    // A read-only copy, so neither the caller's dictionary nor a cast of Extensions can change the
+    // attributes of an event once it has been validated.
+    private static IReadOnlyDictionary<string, string> Copy(IReadOnlyDictionary<string, string> extensions)
+    {
+        if (extensions is null || extensions.Count == 0)
+        {
+            return EmptyExtensions;
+        }
+
+        var copy = new Dictionary<string, string>(extensions.Count, StringComparer.Ordinal);
+        foreach (var extension in extensions)
+        {
+            copy.Add(extension.Key, extension.Value);
+        }
+
+        return new ReadOnlyDictionary<string, string>(copy);
     }
 
     // Shared across every instance created without extensions, so it has to be genuinely read-only:

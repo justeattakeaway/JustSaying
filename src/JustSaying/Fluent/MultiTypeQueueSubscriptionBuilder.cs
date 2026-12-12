@@ -52,7 +52,12 @@ public sealed class MultiTypeQueueSubscriptionBuilder : ISubscriptionBuilder<obj
     /// The value the discriminator emits on the wire for this type (for example a CloudEvents
     /// <c>type</c>). When <see langword="null"/>, the type's logical name (the SNS <c>Subject</c>) is used.
     /// </param>
-    /// <param name="middlewareConfiguration">An optional middleware configuration for this type's handler.</param>
+    /// <param name="middlewareConfiguration">
+    /// An optional middleware configuration for this type's handler. A queue has one handler pipeline per
+    /// message type, so when <typeparamref name="TMessage"/> is registered more than once (for example
+    /// natively and as CloudEvents data, while its producer migrates), configure it on one registration
+    /// only: that pipeline serves every registration of the type.
+    /// </param>
     /// <returns>The current <see cref="MultiTypeQueueSubscriptionBuilder"/>.</returns>
     public MultiTypeQueueSubscriptionBuilder Handling<TMessage>(string typeName = null, Action<HandlerMiddlewareBuilder> middlewareConfiguration = null)
         where TMessage : class
@@ -65,7 +70,10 @@ public sealed class MultiTypeQueueSubscriptionBuilder : ISubscriptionBuilder<obj
             _routesBySubject = true;
         }
 
-        _registrations.Add(new MessageTypeRegistration<TMessage>(typeName, middlewareConfiguration));
+        _registrations.Add(new MessageTypeRegistration<TMessage>(
+            typeName,
+            middlewareConfiguration,
+            SubscribedMessageType.FormatCall(nameof(Handling), typeof(TMessage), typeName)));
         return this;
     }
 
@@ -80,6 +88,7 @@ public sealed class MultiTypeQueueSubscriptionBuilder : ISubscriptionBuilder<obj
     /// <param name="serializerFactory">Builds the serializer for <typeparamref name="TMessage"/> from the bus's service resolver.</param>
     /// <param name="typeNameResolver">Derives the wire type name from the bus's service resolver when <paramref name="typeName"/> is <see langword="null"/> (for example, a CloudEvents <c>type</c> from configuration).</param>
     /// <param name="middlewareConfiguration">An optional middleware configuration for this type's handler.</param>
+    /// <param name="handlingCall">How the registration is spelled, for the suggested fix in an error message (for example <c>.HandlingCloudEvent&lt;T&gt;()</c>).</param>
     /// <returns>The current <see cref="MultiTypeQueueSubscriptionBuilder"/>.</returns>
     /// <remarks>
     /// Internal extensibility seam used by serializer packages (such as JustSaying.CloudEvents, which
@@ -89,11 +98,12 @@ public sealed class MultiTypeQueueSubscriptionBuilder : ISubscriptionBuilder<obj
         string typeName,
         Func<IServiceResolver, IMessageBodySerializer<TMessage>> serializerFactory,
         Func<IServiceResolver, string> typeNameResolver = null,
-        Action<HandlerMiddlewareBuilder> middlewareConfiguration = null)
+        Action<HandlerMiddlewareBuilder> middlewareConfiguration = null,
+        string handlingCall = null)
         where TMessage : class
     {
         if (serializerFactory is null) throw new ArgumentNullException(nameof(serializerFactory));
-        _registrations.Add(new MessageTypeRegistration<TMessage>(typeName, middlewareConfiguration, serializerFactory, typeNameResolver));
+        _registrations.Add(new MessageTypeRegistration<TMessage>(typeName, middlewareConfiguration, handlingCall, serializerFactory, typeNameResolver));
         return this;
     }
 
@@ -195,7 +205,7 @@ public sealed class MultiTypeQueueSubscriptionBuilder : ISubscriptionBuilder<obj
     /// addressed by ARN, or configures the topic's infrastructure.
     /// </exception>
     public MultiTypeQueueSubscriptionBuilder SubscribeToTopic(TopicDestination topic)
-        => AddTopic(topic, filterPolicy: null);
+        => AddTopic(topic, filterPolicy: null, topicSourceAccount: null);
 
     /// <summary>
     /// Subscribes this queue to an SNS topic with a subscription filter policy, so only matching messages
@@ -214,7 +224,27 @@ public sealed class MultiTypeQueueSubscriptionBuilder : ISubscriptionBuilder<obj
     {
         if (string.IsNullOrWhiteSpace(filterPolicy)) throw new ArgumentException("Parameter cannot be null or whitespace.", nameof(filterPolicy));
 
-        return AddTopic(topic, filterPolicy);
+        return AddTopic(topic, filterPolicy, topicSourceAccount: null);
+    }
+
+    /// <summary>
+    /// Subscribes this queue to an SNS topic, configuring the subscription — a filter policy, or the
+    /// account that owns the topic for a cross-account subscription. See
+    /// <see cref="SubscribeToTopic(TopicDestination)"/>. A topic in another account is not created; the
+    /// queue is subscribed to the existing topic of that name in that account.
+    /// </summary>
+    /// <param name="topic">The topic, named with <see cref="TopicDestination.Named(string)"/>.</param>
+    /// <param name="configure">A delegate to configure the topic subscription.</param>
+    /// <returns>The current <see cref="MultiTypeQueueSubscriptionBuilder"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="topic"/> or <paramref name="configure"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">
+    /// <paramref name="topic"/> is named by convention (use <see cref="SubscribeToTopic{TMessage}(Action{MultiTypeTopicSubscriptionBuilder})"/>),
+    /// addressed by ARN, or configures the topic's infrastructure.
+    /// </exception>
+    public MultiTypeQueueSubscriptionBuilder SubscribeToTopic(TopicDestination topic, Action<MultiTypeTopicSubscriptionBuilder> configure)
+    {
+        var subscription = Configure(configure);
+        return AddTopic(topic, subscription.FilterPolicy, subscription.TopicSourceAccount);
     }
 
     /// <summary>
@@ -229,7 +259,7 @@ public sealed class MultiTypeQueueSubscriptionBuilder : ISubscriptionBuilder<obj
     /// <returns>The current <see cref="MultiTypeQueueSubscriptionBuilder"/>.</returns>
     public MultiTypeQueueSubscriptionBuilder SubscribeToTopic<TMessage>()
         where TMessage : class
-        => AddTopic<TMessage>(filterPolicy: null);
+        => AddTopic<TMessage>(filterPolicy: null, topicSourceAccount: null);
 
     /// <summary>
     /// Subscribes this queue to the SNS topic the topic naming convention names after
@@ -245,17 +275,44 @@ public sealed class MultiTypeQueueSubscriptionBuilder : ISubscriptionBuilder<obj
     {
         if (string.IsNullOrWhiteSpace(filterPolicy)) throw new ArgumentException("Parameter cannot be null or whitespace.", nameof(filterPolicy));
 
-        return AddTopic<TMessage>(filterPolicy);
+        return AddTopic<TMessage>(filterPolicy, topicSourceAccount: null);
     }
 
-    private MultiTypeQueueSubscriptionBuilder AddTopic<TMessage>(string filterPolicy)
+    /// <summary>
+    /// Subscribes this queue to the SNS topic the topic naming convention names after
+    /// <typeparamref name="TMessage"/>, configuring the subscription — a filter policy, or the account
+    /// that owns the topic for a cross-account subscription. See <see cref="SubscribeToTopic{TMessage}()"/>.
+    /// A topic in another account is not created; the queue is subscribed to the existing topic of that
+    /// name in that account.
+    /// </summary>
+    /// <typeparam name="TMessage">The message type the topic is named after.</typeparam>
+    /// <param name="configure">A delegate to configure the topic subscription.</param>
+    /// <returns>The current <see cref="MultiTypeQueueSubscriptionBuilder"/>.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="configure"/> is <see langword="null"/>.</exception>
+    public MultiTypeQueueSubscriptionBuilder SubscribeToTopic<TMessage>(Action<MultiTypeTopicSubscriptionBuilder> configure)
         where TMessage : class
     {
-        _topics.Add(new TopicRegistration(convention => convention.Apply<TMessage>(null), filterPolicy, typeof(TMessage)));
+        var subscription = Configure(configure);
+        return AddTopic<TMessage>(subscription.FilterPolicy, subscription.TopicSourceAccount);
+    }
+
+    private static MultiTypeTopicSubscriptionBuilder Configure(Action<MultiTypeTopicSubscriptionBuilder> configure)
+    {
+        if (configure is null) throw new ArgumentNullException(nameof(configure));
+
+        var subscription = new MultiTypeTopicSubscriptionBuilder();
+        configure(subscription);
+        return subscription;
+    }
+
+    private MultiTypeQueueSubscriptionBuilder AddTopic<TMessage>(string filterPolicy, string topicSourceAccount)
+        where TMessage : class
+    {
+        _topics.Add(new TopicRegistration(convention => convention.Apply<TMessage>(null), filterPolicy, typeof(TMessage), topicSourceAccount));
         return this;
     }
 
-    private MultiTypeQueueSubscriptionBuilder AddTopic(TopicDestination topic, string filterPolicy)
+    private MultiTypeQueueSubscriptionBuilder AddTopic(TopicDestination topic, string filterPolicy, string topicSourceAccount)
     {
         if (topic == null) throw new ArgumentNullException(nameof(topic));
 
@@ -282,7 +339,7 @@ public sealed class MultiTypeQueueSubscriptionBuilder : ISubscriptionBuilder<obj
         }
 
         var name = topic.Name;
-        _topics.Add(new TopicRegistration(_ => name, filterPolicy, conventionType: null));
+        _topics.Add(new TopicRegistration(_ => name, filterPolicy, conventionType: null, topicSourceAccount));
         return this;
     }
 
@@ -320,6 +377,7 @@ public sealed class MultiTypeQueueSubscriptionBuilder : ISubscriptionBuilder<obj
         // The discriminator value is what routes an inbound message to a serializer, so a blank or
         // duplicated one is a misconfiguration that would otherwise silently deserialize messages as the
         // wrong type. Resolve the names up front, before any queue is created or looked up.
+        var queueDescription = _destination.Name ?? _destination.Address?.QueueUrl?.ToString();
         var namesByRegistration = new Dictionary<IMessageTypeRegistration, string>();
         var typesByName = new Dictionary<string, Type>(StringComparer.Ordinal);
         foreach (var registration in _registrations)
@@ -329,7 +387,7 @@ public sealed class MultiTypeQueueSubscriptionBuilder : ISubscriptionBuilder<obj
             if (string.IsNullOrWhiteSpace(typeName))
             {
                 throw new InvalidOperationException(
-                    $"The message type '{registration.MessageType.ToReadableFullName()}' registered on the multi-type queue subscription for '{_destination.Name ?? _destination.Address?.QueueUrl?.ToString()}' " +
+                    $"The message type '{registration.MessageType.ToReadableFullName()}' registered on the multi-type queue subscription for '{queueDescription}' " +
                     $"resolved to a null or empty type name. Pass an explicit name to {nameof(Handling)}<T>(typeName).");
             }
 
@@ -337,13 +395,16 @@ public sealed class MultiTypeQueueSubscriptionBuilder : ISubscriptionBuilder<obj
             {
                 throw new InvalidOperationException(
                     $"The message types '{existingType.ToReadableFullName()}' and '{registration.MessageType.ToReadableFullName()}' registered on the multi-type queue subscription for " +
-                    $"'{_destination.Name ?? _destination.Address?.QueueUrl?.ToString()}' both resolve to the type name '{typeName}'. Each type on a queue must have a distinct name; " +
+                    $"'{queueDescription}' both resolve to the type name '{typeName}'. Each type on a queue must have a distinct name; " +
                     $"pass an explicit name to {nameof(Handling)}<T>(typeName).");
             }
 
             typesByName[typeName] = registration.MessageType;
             namesByRegistration[registration] = typeName;
         }
+
+        var handlerRegistrations = SelectHandlerRegistrations(queueDescription);
+        var subscribedTypes = _registrations.Select(registration => new SubscribedMessageType(registration.MessageType, registration.HandlingCall)).ToList();
 
         var discriminators = BuildDiscriminatorChain();
 
@@ -352,7 +413,7 @@ public sealed class MultiTypeQueueSubscriptionBuilder : ISubscriptionBuilder<obj
         if (_rawMessageDelivery && (_routesBySubject || discriminators.All(discriminator => discriminator is SubjectMessageTypeDiscriminator)))
         {
             throw new InvalidOperationException(
-                $"The multi-type queue subscription for '{_destination.Name ?? _destination.Address?.QueueUrl?.ToString()}' uses raw message delivery but routes messages by the SNS Subject, " +
+                $"The multi-type queue subscription for '{queueDescription}' uses raw message delivery but routes messages by the SNS Subject, " +
                 $"which raw messages don't carry. Turn off raw message delivery, or give every type registered with {nameof(Handling)}<T>() an explicit type name " +
                 $"read from the message body or attributes by a discriminator added with {nameof(WithDiscriminator)}(...).");
         }
@@ -374,7 +435,7 @@ public sealed class MultiTypeQueueSubscriptionBuilder : ISubscriptionBuilder<obj
                 .GetSqsClient(Amazon.RegionEndpoint.GetBySystemName(_destination.Address.RegionName));
 
             var queue = new QueueAddressQueue(_destination.Address, sqsClient);
-            bus.AddSubscribedQueue(SubscribedQueue.Addressed(queue, config.Region, typesByName.Values, isMultiType: true));
+            bus.AddSubscribedQueue(SubscribedQueue.Addressed(queue, config.Region, subscribedTypes, isMultiType: true));
 
             if (_checkQueueExistence)
             {
@@ -422,7 +483,7 @@ public sealed class MultiTypeQueueSubscriptionBuilder : ISubscriptionBuilder<obj
             {
                 var subscriptionConfig = CreateQueueConfiguration(SubscriptionType.PointToPoint);
                 subscriptionConfig.Validate($"multi-type queue subscription to queue '{queueName}'");
-                bus.AddSubscribedQueue(SubscribedQueue.Owned(region, queueName, typesByName.Values, isMultiType: true, topics: []));
+                bus.AddSubscribedQueue(SubscribedQueue.Owned(region, queueName, subscribedTypes, isMultiType: true, topics: []));
 
                 var queue = creator.EnsureQueueExists(region, subscriptionConfig);
                 bus.AddStartupTask(queue.StartupTask);
@@ -441,27 +502,47 @@ public sealed class MultiTypeQueueSubscriptionBuilder : ISubscriptionBuilder<obj
                     topicConfig.TopicName = topic.ResolveName(config.TopicNamingConvention);
                     topicConfig.PublishEndpoint = topicConfig.TopicName;
                     topicConfig.FilterPolicy = topic.FilterPolicy;
+                    topicConfig.TopicSourceAccount = topic.TopicSourceAccount;
                     topicConfig.Validate($"multi-type queue subscription to queue '{queueName}' from topic '{topicConfig.TopicName}'");
 
-                    var subscribedTopic = new SubscribedTopic(topicConfig.TopicName, null, topic.ConventionType);
+                    var subscribedTopic = new SubscribedTopic(topicConfig.TopicName, topic.TopicSourceAccount, topic.ConventionType);
                     if (subscribedTopics.Any(subscribedTopic.IsSameTopicAs))
                     {
+                        var owner = string.IsNullOrEmpty(topic.TopicSourceAccount) ? string.Empty : $" in account '{topic.TopicSourceAccount}'";
                         throw new InvalidOperationException(
-                            $"The multi-type queue subscription for '{queueName}' subscribes to the topic '{topicConfig.TopicName}' more than once; subscribe to each topic once.");
+                            $"The multi-type queue subscription for '{queueName}' subscribes to the topic '{topicConfig.TopicName}'{owner} more than once; subscribe to each topic once.");
                     }
 
                     subscribedTopics.Add(subscribedTopic);
                     topicConfigs.Add(topicConfig);
                 }
 
-                bus.AddSubscribedQueue(SubscribedQueue.Owned(region, queueName, typesByName.Values, isMultiType: true, topics: subscribedTopics));
+                bus.AddSubscribedQueue(SubscribedQueue.Owned(region, queueName, subscribedTypes, isMultiType: true, topics: subscribedTopics));
 
-                sqsQueue = null;
-                foreach (var topicConfig in topicConfigs)
+                if (creator is ISubscribeQueuesToTopics subscriber)
                 {
-                    var queue = creator.EnsureTopicExistsWithQueueSubscribed(region, topicConfig);
+                    // The queue is the same for every topic, so it is created, and its attributes and tags
+                    // converged, once; then it is subscribed to each topic. (Startup tasks run in order.)
+                    var queue = creator.EnsureQueueExists(region, topicConfigs[0]);
                     bus.AddStartupTask(queue.StartupTask);
-                    sqsQueue ??= queue.Queue;
+
+                    foreach (var topicConfig in topicConfigs)
+                    {
+                        bus.AddStartupTask(subscriber.SubscribeQueueToTopic(region, topicConfig, queue.Queue));
+                    }
+
+                    sqsQueue = queue.Queue;
+                }
+                else
+                {
+                    // A custom IVerifyAmazonQueues can only ensure the queue along with each subscription.
+                    sqsQueue = null;
+                    foreach (var topicConfig in topicConfigs)
+                    {
+                        var queue = creator.EnsureTopicExistsWithQueueSubscribed(region, topicConfig);
+                        bus.AddStartupTask(queue.StartupTask);
+                        sqsQueue ??= queue.Queue;
+                    }
                 }
             }
         }
@@ -470,6 +551,10 @@ public sealed class MultiTypeQueueSubscriptionBuilder : ISubscriptionBuilder<obj
         foreach (var registration in _registrations)
         {
             serializersByName[namesByRegistration[registration]] = registration.CreateErasedSerializer(bus, serviceResolver);
+        }
+
+        foreach (var registration in handlerRegistrations)
+        {
             registration.RegisterHandler(bus, handlerResolver, serviceResolver, queueName);
         }
 
@@ -488,18 +573,62 @@ public sealed class MultiTypeQueueSubscriptionBuilder : ISubscriptionBuilder<obj
             _topics.Count);
     }
 
-    private sealed class TopicRegistration(Func<ITopicNamingConvention, string> resolveName, string filterPolicy, Type conventionType)
+    // A queue has one handler pipeline per message type (the bus keys middleware by queue and type), so a
+    // type registered more than once — natively and as CloudEvents data during a producer's migration,
+    // say — is dispatched through a single pipeline whichever registration read the message. Choose the
+    // registration that builds it: the one that configures middleware, if any. Two different
+    // configurations can't both apply, and silently keeping the last would drop the other.
+    private List<IMessageTypeRegistration> SelectHandlerRegistrations(string queueDescription)
+    {
+        var selected = new List<IMessageTypeRegistration>();
+        foreach (var registration in _registrations)
+        {
+            var index = selected.FindIndex(existing => existing.MessageType == registration.MessageType);
+            if (index < 0)
+            {
+                selected.Add(registration);
+                continue;
+            }
+
+            var existing = selected[index];
+            if (registration.MiddlewareConfiguration is null || Equals(existing.MiddlewareConfiguration, registration.MiddlewareConfiguration))
+            {
+                continue;
+            }
+
+            if (existing.MiddlewareConfiguration is not null)
+            {
+                throw new InvalidOperationException(
+                    $"The message type '{registration.MessageType.ToReadableFullName()}' is registered more than once on the multi-type queue subscription for '{queueDescription}' " +
+                    $"({existing.HandlingCall} and {registration.HandlingCall}), each with its own middleware configuration. " +
+                    "A queue has one handler pipeline per message type, which every registration of the type shares, so only one of the configurations could apply; " +
+                    "pass the middleware configuration to one of the registrations only.");
+            }
+
+            selected[index] = registration;
+        }
+
+        return selected;
+    }
+
+    private sealed class TopicRegistration(Func<ITopicNamingConvention, string> resolveName, string filterPolicy, Type conventionType, string topicSourceAccount)
     {
         public Func<ITopicNamingConvention, string> ResolveName { get; } = resolveName;
 
         public string FilterPolicy { get; } = filterPolicy;
 
         public Type ConventionType { get; } = conventionType;
+
+        public string TopicSourceAccount { get; } = topicSourceAccount;
     }
 
     private interface IMessageTypeRegistration
     {
         Type MessageType { get; }
+
+        Action<HandlerMiddlewareBuilder> MiddlewareConfiguration { get; }
+
+        string HandlingCall { get; }
 
         string ResolveTypeName(JustSayingBus bus, IServiceResolver serviceResolver);
 
@@ -511,11 +640,16 @@ public sealed class MultiTypeQueueSubscriptionBuilder : ISubscriptionBuilder<obj
     private sealed class MessageTypeRegistration<TMessage>(
         string typeName,
         Action<HandlerMiddlewareBuilder> middlewareConfiguration,
+        string handlingCall,
         Func<IServiceResolver, IMessageBodySerializer<TMessage>> serializerFactory = null,
         Func<IServiceResolver, string> typeNameResolver = null)
         : IMessageTypeRegistration where TMessage : class
     {
         public Type MessageType => typeof(TMessage);
+
+        public Action<HandlerMiddlewareBuilder> MiddlewareConfiguration => middlewareConfiguration;
+
+        public string HandlingCall => handlingCall ?? new SubscribedMessageType(typeof(TMessage)).HandlingCall;
 
         // Precedence: an explicit type name wins; otherwise a resolver (e.g. the configured CloudEvents
         // `type`); otherwise the type's logical name (the SNS Subject).

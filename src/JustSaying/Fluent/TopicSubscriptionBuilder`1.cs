@@ -70,6 +70,14 @@ public sealed class TopicSubscriptionBuilder<T> : ISubscriptionBuilder<T> where 
     internal Func<IQueueNamingConvention, string> QueueNameResolver { get; set; }
 
     /// <summary>
+    /// How this registration is spelled on a multi-type queue (for example
+    /// <c>.HandlingCloudEvent&lt;Order&gt;("com.example.order")</c>), for the suggested fix when it
+    /// shares its queue with another subscription. Internal seam for serializer packages; when
+    /// <see langword="null"/>, <c>.Handling&lt;T&gt;()</c> is suggested.
+    /// </summary>
+    internal string MultiTypeHandlingCall { get; set; }
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="TopicSubscriptionBuilder{T}"/> class.
     /// </summary>
     internal TopicSubscriptionBuilder()
@@ -191,12 +199,17 @@ public sealed class TopicSubscriptionBuilder<T> : ISubscriptionBuilder<T> where 
         return this;
     }
 
-    /// <inheritdoc />
-    public ISubscriptionBuilder<T> WithMiddlewareConfiguration(Action<HandlerMiddlewareBuilder> middlewareConfiguration)
+    /// <inheritdoc cref="ISubscriptionBuilder{T}.WithMiddlewareConfiguration"/>
+    /// <returns>The current <see cref="TopicSubscriptionBuilder{T}"/>.</returns>
+    public TopicSubscriptionBuilder<T> WithMiddlewareConfiguration(Action<HandlerMiddlewareBuilder> middlewareConfiguration)
     {
         MiddlewareConfiguration = middlewareConfiguration;
         return this;
     }
+
+    /// <inheritdoc />
+    ISubscriptionBuilder<T> ISubscriptionBuilder<T>.WithMiddlewareConfiguration(Action<HandlerMiddlewareBuilder> middlewareConfiguration)
+        => WithMiddlewareConfiguration(middlewareConfiguration);
 
     /// <summary>
     /// Configures a serializer for this subscription's message bodies, used instead of the per-type
@@ -286,11 +299,11 @@ public sealed class TopicSubscriptionBuilder<T> : ISubscriptionBuilder<T> where 
         subscriptionConfig.ApplyQueueNamingConvention<T>(config.QueueNamingConvention);
         subscriptionConfig.SubscriptionGroupName = SubscriptionGroupName ?? subscriptionConfig.QueueName;
         subscriptionConfig.PublishEndpoint = subscriptionConfig.TopicName;
-        subscriptionConfig.Validate($"topic subscription for '{typeof(T)}' to topic '{subscriptionConfig.TopicName}' with queue '{subscriptionConfig.QueueName}'");
+        subscriptionConfig.Validate($"topic subscription for '{typeof(T).ToReadableFullName()}' to topic '{subscriptionConfig.TopicName}' with queue '{subscriptionConfig.QueueName}'");
         bus.AddSubscribedQueue(SubscribedQueue.Owned(
             region,
             subscriptionConfig.QueueName,
-            [typeof(T)],
+            [new SubscribedMessageType(typeof(T), MultiTypeHandlingCall)],
             isMultiType: false,
             topics: [new SubscribedTopic(subscriptionConfig.TopicName, TopicSourceAccount, topicByConvention ? typeof(T) : null)]));
 

@@ -65,6 +65,12 @@ public class SqsBasicConfiguration
 
         if (ServerSideEncryption != null)
         {
+            if (string.IsNullOrWhiteSpace(ServerSideEncryption.KmsMasterKeyId))
+            {
+                throw new ConfigurationErrorsException(
+                    $"Invalid configuration. {nameof(ServerSideEncryption)}.{nameof(ServerSideEncryption.KmsMasterKeyId)} must be provided.");
+            }
+
             if (ServerSideEncryption.KmsDataKeyReusePeriod > TimeSpan.FromHours(24) ||
                 ServerSideEncryption.KmsDataKeyReusePeriod < TimeSpan.FromSeconds(60))
             {

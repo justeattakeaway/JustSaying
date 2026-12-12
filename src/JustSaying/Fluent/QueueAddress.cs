@@ -30,11 +30,19 @@ internal sealed class QueueAddress
     /// <returns>A <see cref="QueueAddress"/> created from the URL.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="queueUrl"/> is <see langword="null"/>.</exception>
     /// <exception cref="ArgumentException">
-    /// <paramref name="queueUrl"/> is not an SQS queue URL, or <paramref name="regionName"/> contradicts the region in it.
+    /// <paramref name="queueUrl"/> is not an absolute SQS queue URL, or <paramref name="regionName"/> contradicts the region in it.
     /// </exception>
     public static QueueAddress FromUri(Uri queueUrl, string regionName = null)
     {
         if (queueUrl == null) throw new ArgumentNullException(nameof(queueUrl));
+
+        if (!queueUrl.IsAbsoluteUri)
+        {
+            // A relative Uri has no host or path segments to read the queue from (Uri.Segments throws).
+            throw new ArgumentException(
+                $"'{queueUrl}' is not a valid SQS queue URL. It must be an absolute URL, for example 'https://sqs.eu-west-1.amazonaws.com/123456789012/my-queue'.",
+                nameof(queueUrl));
+        }
 
         var pathSegments = queueUrl.Segments.Select(x => x.Trim('/')).Where(x => !string.IsNullOrEmpty(x)).ToArray();
         if (pathSegments.Length != 2)

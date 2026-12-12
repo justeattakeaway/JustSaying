@@ -129,9 +129,21 @@ public sealed class QueueInfrastructure
     /// <param name="encryption">The server-side encryption to apply when the queue is created.</param>
     /// <returns>The current <see cref="QueueInfrastructure"/>.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="encryption"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException">
+    /// The <see cref="ServerSideEncryption.KmsMasterKeyId"/> of <paramref name="encryption"/> is
+    /// <see langword="null"/>, empty or whitespace.
+    /// </exception>
     public QueueInfrastructure WithEncryption(ServerSideEncryption encryption)
     {
-        Encryption = encryption ?? throw new ArgumentNullException(nameof(encryption));
+        if (encryption == null) throw new ArgumentNullException(nameof(encryption));
+        if (string.IsNullOrWhiteSpace(encryption.KmsMasterKeyId))
+        {
+            throw new ArgumentException(
+                $"The {nameof(ServerSideEncryption.KmsMasterKeyId)} of the encryption cannot be null, empty or only whitespace.",
+                nameof(encryption));
+        }
+
+        Encryption = encryption;
         return this;
     }
 

@@ -1,4 +1,5 @@
 using JustSaying.AwsTools.MessageHandling;
+using JustSaying.Extensions;
 
 namespace JustSaying.Fluent;
 
@@ -23,7 +24,7 @@ internal static class PublicationCompression
         if (configured?.CompressionEncoding is { } compressionEncoding)
         {
             throw new InvalidOperationException(
-                $"The publication for '{typeof(T).Name}' is configured to compress messages with '{compressionEncoding}', but its serializer is " +
+                $"The publication for '{typeof(T).ToReadableName()}' is configured to compress messages with '{compressionEncoding}', but its serializer is " +
                 "self-describing (for example CloudEvents), and a compressed body can't be read by consumers that don't use JustSaying. " +
                 "Remove the compression from this publication.");
         }

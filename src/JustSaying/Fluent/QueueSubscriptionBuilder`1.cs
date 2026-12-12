@@ -41,6 +41,30 @@ public sealed class QueueSubscriptionBuilder<T> : ISubscriptionBuilder<T> where 
     private IMessageBodySerializer<T> MessageBodySerializer { get; set; }
 
     /// <summary>
+    /// An optional serializer for this subscription built from the bus's <see cref="IServiceResolver"/>,
+    /// used when none is set with <see cref="WithMessageBodySerializer"/>. Internal extensibility seam
+    /// for serializer packages (such as JustSaying.CloudEvents, which exposes it via
+    /// <c>ForCloudEventQueue&lt;T&gt;</c>).
+    /// </summary>
+    internal Func<IServiceResolver, IMessageBodySerializer<T>> SerializerOverride { get; set; }
+
+    /// <summary>
+    /// An optional resolver for the queue name, applied when no explicit name is set — instead of the
+    /// naming convention keyed on <typeparamref name="T"/>. Internal extensibility seam used by wrapper
+    /// subscriptions (such as CloudEvents envelopes) so the queue is named after the payload type rather
+    /// than the wrapper type.
+    /// </summary>
+    internal Func<IQueueNamingConvention, string> QueueNameResolver { get; set; }
+
+    /// <summary>
+    /// How this registration is spelled on a multi-type queue (for example
+    /// <c>.HandlingCloudEventData&lt;Order&gt;("com.example.order")</c>), for the suggested fix when it
+    /// shares its queue with another subscription. Internal seam for serializer packages; when
+    /// <see langword="null"/>, <c>.Handling&lt;T&gt;()</c> is suggested.
+    /// </summary>
+    internal string MultiTypeHandlingCall { get; set; }
+
+    /// <summary>
     /// Initializes a new instance of the <see cref="QueueSubscriptionBuilder{T}"/> class.
     /// </summary>
     internal QueueSubscriptionBuilder()
@@ -122,12 +146,17 @@ public sealed class QueueSubscriptionBuilder<T> : ISubscriptionBuilder<T> where 
         return this;
     }
 
-    /// <inheritdoc />
-    public ISubscriptionBuilder<T> WithMiddlewareConfiguration(Action<HandlerMiddlewareBuilder> middlewareConfiguration)
+    /// <inheritdoc cref="ISubscriptionBuilder{T}.WithMiddlewareConfiguration"/>
+    /// <returns>The current <see cref="QueueSubscriptionBuilder{T}"/>.</returns>
+    public QueueSubscriptionBuilder<T> WithMiddlewareConfiguration(Action<HandlerMiddlewareBuilder> middlewareConfiguration)
     {
         MiddlewareConfiguration = middlewareConfiguration;
         return this;
     }
+
+    /// <inheritdoc />
+    ISubscriptionBuilder<T> ISubscriptionBuilder<T>.WithMiddlewareConfiguration(Action<HandlerMiddlewareBuilder> middlewareConfiguration)
+        => WithMiddlewareConfiguration(middlewareConfiguration);
 
     /// <summary>
     /// Configures a serializer for this subscription's message bodies, used instead of the per-type
@@ -155,7 +184,10 @@ public sealed class QueueSubscriptionBuilder<T> : ISubscriptionBuilder<T> where 
     {
         var logger = loggerFactory.CreateLogger<QueueSubscriptionBuilder<T>>();
 
-        var serializer = MessageBodySerializer ?? bus.MessageBodySerializerFactory.GetSerializer<T>();
+        var serializer = MessageBodySerializer
+            ?? SerializerOverride?.Invoke(serviceResolver)
+            ?? bus.MessageBodySerializerFactory.GetSerializer<T>();
+        var subscribedType = new SubscribedMessageType(typeof(T), MultiTypeHandlingCall);
         var compressionRegistry = bus.CompressionRegistry;
 
         AwsTools.MessageHandling.ISqsQueue sqsQueue;
@@ -180,7 +212,7 @@ public sealed class QueueSubscriptionBuilder<T> : ISubscriptionBuilder<T> where 
                 .GetSqsClient(RegionEndpoint.GetBySystemName(_destination.Address.RegionName));
 
             var queue = new QueueAddressQueue(_destination.Address, sqsClient);
-            bus.AddSubscribedQueue(SubscribedQueue.Addressed(queue, bus.Config.Region, [typeof(T)], isMultiType: false));
+            bus.AddSubscribedQueue(SubscribedQueue.Addressed(queue, bus.Config.Region, [subscribedType], isMultiType: false));
 
             if (ShouldCheckQueueExistence)
             {
@@ -223,11 +255,16 @@ public sealed class QueueSubscriptionBuilder<T> : ISubscriptionBuilder<T> where 
             var config = bus.Config;
             var region = config.Region ?? throw new InvalidOperationException($"Config cannot have a blank entry for the {nameof(config.Region)} property.");
 
+            if (string.IsNullOrEmpty(subscriptionConfig.QueueName) && QueueNameResolver is not null)
+            {
+                subscriptionConfig.QueueName = QueueNameResolver(config.QueueNamingConvention);
+            }
+
             subscriptionConfig.ApplyTopicNamingConvention<T>(config.TopicNamingConvention);
             subscriptionConfig.ApplyQueueNamingConvention<T>(config.QueueNamingConvention);
             subscriptionConfig.SubscriptionGroupName = SubscriptionGroupName ?? subscriptionConfig.QueueName;
-            subscriptionConfig.Validate($"queue subscription for '{typeof(T)}' to queue '{subscriptionConfig.QueueName}'");
-            bus.AddSubscribedQueue(SubscribedQueue.Owned(region, subscriptionConfig.QueueName, [typeof(T)], isMultiType: false, topics: []));
+            subscriptionConfig.Validate($"queue subscription for '{typeof(T).ToReadableFullName()}' to queue '{subscriptionConfig.QueueName}'");
+            bus.AddSubscribedQueue(SubscribedQueue.Owned(region, subscriptionConfig.QueueName, [subscribedType], isMultiType: false, topics: []));
 
             var queue = creator.EnsureQueueExists(region, subscriptionConfig);
             bus.AddStartupTask(queue.StartupTask);
