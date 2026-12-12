@@ -185,7 +185,7 @@ public sealed class AotRoundTripTests
     [Timeout(30_000)]
     public async Task CloudEvent_Is_Published_And_Received_Under_Native_Aot(CancellationToken cancellationToken)
     {
-        var bus = new InMemoryAwsBus();
+        var bus = new InMemoryAwsCloud();
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton<MessageReceivedSignal<OrderPlaced>>();
