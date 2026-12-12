@@ -1,9 +1,9 @@
 using System.Text.Json;
+using InMemoryAws;
 using JustSaying.AwsTools;
 using JustSaying.Fluent;
 using JustSaying.Messaging.MessageHandling;
 using JustSaying.TestingFramework;
-using LocalSqsSnsMessaging;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace JustSaying.AsyncApi.Tests;
@@ -34,7 +34,7 @@ public class WhenDocumentingTheQueueEnvelope
     {
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddSingleton<IAwsClientFactory>(new LocalAwsClientFactory(new InMemoryAwsBus()));
+        services.AddSingleton<IAwsClientFactory>(new LocalAwsClientFactory(new InMemoryAwsCloud()));
         services.AddJustSayingCloudEvents((options) => options.Source = new Uri("https://orders.example.com/"));
         services.AddJustSaying((config) =>
         {

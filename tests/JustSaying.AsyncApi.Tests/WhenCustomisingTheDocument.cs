@@ -1,9 +1,9 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using InMemoryAws;
 using JustSaying.AwsTools;
 using JustSaying.Messaging.MessageHandling;
 using JustSaying.TestingFramework;
-using LocalSqsSnsMessaging;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace JustSaying.AsyncApi.Tests;
@@ -29,7 +29,7 @@ public class WhenCustomisingTheDocument
     {
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddSingleton<IAwsClientFactory>(new LocalAwsClientFactory(new InMemoryAwsBus()));
+        services.AddSingleton<IAwsClientFactory>(new LocalAwsClientFactory(new InMemoryAwsCloud()));
         services.AddJustSaying((config) =>
         {
             config.Messaging((x) => x.WithRegion("eu-west-1"));
@@ -134,7 +134,7 @@ public class WhenCustomisingTheDocument
     {
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddSingleton<IAwsClientFactory>(new LocalAwsClientFactory(new InMemoryAwsBus()));
+        services.AddSingleton<IAwsClientFactory>(new LocalAwsClientFactory(new InMemoryAwsCloud()));
         services.AddJustSaying((config) =>
         {
             config.Messaging((x) => x.WithRegion("eu-west-1"));

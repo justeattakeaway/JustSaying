@@ -1,8 +1,8 @@
 using System.Text.Json;
+using InMemoryAws;
 using JustSaying.AwsTools;
 using JustSaying.Messaging.MessageSerialization;
 using JustSaying.TestingFramework;
-using LocalSqsSnsMessaging;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace JustSaying.AsyncApi.Tests;
@@ -18,7 +18,7 @@ public class WhenTheSerializerIsNotSystemTextJson
     {
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddSingleton<IAwsClientFactory>(new LocalAwsClientFactory(new InMemoryAwsBus()));
+        services.AddSingleton<IAwsClientFactory>(new LocalAwsClientFactory(new InMemoryAwsCloud()));
 #pragma warning disable IL2026, IL3050
         services.AddSingleton<IMessageBodySerializationFactory>(new NewtonsoftSerializationFactory());
 #pragma warning restore IL2026, IL3050

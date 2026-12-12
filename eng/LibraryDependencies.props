@@ -27,7 +27,7 @@
     <PackageVersion Include="System.Diagnostics.DiagnosticSource" Version="8.0.1" Condition=" '$(TargetFramework)' == 'netstandard2.0' " />
     <PackageVersion Include="System.Text.Json" Version="8.0.6" Condition=" '$(TargetFramework)' == 'net462' " />
     <PackageVersion Include="System.Text.Json" Version="8.0.6" Condition=" '$(TargetFramework)' == 'netstandard2.0' " />
-    <PackageVersion Include="System.Text.Json" Version="10.0.11" Condition=" '$(TargetFramework)' == 'net8.0' " />
+    <PackageVersion Include="System.Text.Json" Version="10.0.16" Condition=" '$(TargetFramework)' == 'net8.0' " />
     <PackageVersion Include="System.Threading.Channels" Version="9.0.6" Condition=" '$(TargetFramework)' == 'net462' " />
     <PackageVersion Include="System.Threading.Channels" Version="9.0.6" Condition=" '$(TargetFramework)' == 'netstandard2.0' " />
   </ItemGroup>

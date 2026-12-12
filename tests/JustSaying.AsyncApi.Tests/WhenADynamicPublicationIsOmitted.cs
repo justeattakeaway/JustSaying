@@ -1,8 +1,8 @@
 using System.Text.Json;
+using InMemoryAws;
 using JustSaying.AwsTools;
 using JustSaying.Fluent;
 using JustSaying.TestingFramework;
-using LocalSqsSnsMessaging;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -53,7 +53,7 @@ public class WhenADynamicPublicationIsOmitted
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton<ILogger<AsyncApiDocumentGenerator>>(logger);
-        services.AddSingleton<IAwsClientFactory>(new LocalAwsClientFactory(new InMemoryAwsBus()));
+        services.AddSingleton<IAwsClientFactory>(new LocalAwsClientFactory(new InMemoryAwsCloud()));
         services.AddJustSayingCloudEvents((options) => options.Source = new Uri("https://orders.example.com/"));
         services.AddJustSaying((config) =>
         {
@@ -110,7 +110,7 @@ public class WhenADynamicPublicationIsOmitted
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton<ILogger<AsyncApiDocumentGenerator>>(logger);
-        services.AddSingleton<IAwsClientFactory>(new LocalAwsClientFactory(new InMemoryAwsBus()));
+        services.AddSingleton<IAwsClientFactory>(new LocalAwsClientFactory(new InMemoryAwsCloud()));
         services.AddJustSayingCloudEvents((options) => options.Source = new Uri("https://orders.example.com/"));
         services.AddJustSaying((config) =>
         {
