@@ -48,6 +48,12 @@ public class DefaultAwsClientFactory : IAwsClientFactory
         if (ServiceUri != null)
         {
             config.ServiceURL = ServiceUri.ToString();
+
+            // Setting ServiceURL clears RegionEndpoint, so preserve the region for request signing.
+            if (region != null)
+            {
+                config.AuthenticationRegion = region.SystemName;
+            }
         }
 
         Configure(config);
@@ -65,6 +71,12 @@ public class DefaultAwsClientFactory : IAwsClientFactory
         if (ServiceUri != null)
         {
             config.ServiceURL = ServiceUri.ToString();
+
+            // Setting ServiceURL clears RegionEndpoint, so preserve the region for request signing.
+            if (region != null)
+            {
+                config.AuthenticationRegion = region.SystemName;
+            }
         }
 
         Configure(config);

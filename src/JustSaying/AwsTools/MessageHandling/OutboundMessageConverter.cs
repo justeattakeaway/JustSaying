@@ -128,16 +128,9 @@ internal sealed class OutboundMessageConverter : IOutboundMessageConverter
                     throw new InvalidOperationException($"No compression algorithm registered for encoding '{compressionEncoding}'.");
                 }
 
-                // For queue messages that aren't raw, we need to extract the inner message before compression
-                if (_destinationType == PublishDestinationType.Queue && !_isRawMessage)
-                {
-                    var jsonNode = JsonNode.Parse(message);
-                    if (jsonNode is JsonObject jsonObject && jsonObject.TryGetPropertyValue("Message", out var messageNode))
-                    {
-                        message = messageNode?.GetValue<string>();
-                    }
-                }
-
+                // The message is the serialized body only: for non-raw queue messages the
+                // { "Message", "Subject" } envelope is added after compression, so there is
+                // nothing to unwrap here.
                 compressedMessage = compression.Compress(message);
                 contentEncoding = compressionEncoding;
             }
