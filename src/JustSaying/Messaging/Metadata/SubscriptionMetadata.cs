@@ -10,7 +10,7 @@ public sealed class SubscriptionMetadata
     /// Initializes a new instance of the <see cref="SubscriptionMetadata"/> class.
     /// </summary>
     /// <param name="queueName">The resolved name of the queue messages are received from.</param>
-    /// <param name="topicName">The resolved name of the SNS topic the queue is subscribed to, or <see langword="null"/> for point-to-point subscriptions.</param>
+    /// <param name="topicNames">The resolved names of the SNS topics the queue is subscribed to, or <see langword="null"/> or empty for point-to-point subscriptions.</param>
     /// <param name="subscriptionGroupName">The name of the subscription group the queue belongs to.</param>
     /// <param name="rawMessageDelivery">Whether the subscription uses raw message delivery.</param>
     /// <param name="messages">The message type(s) handled from the queue.</param>
@@ -20,14 +20,14 @@ public sealed class SubscriptionMetadata
     /// </exception>
     internal SubscriptionMetadata(
         string queueName,
-        string topicName,
+        IReadOnlyList<string> topicNames,
         string subscriptionGroupName,
         bool rawMessageDelivery,
         IReadOnlyList<MessageTypeMetadata> messages,
         string region = null)
     {
         QueueName = queueName ?? throw new ArgumentNullException(nameof(queueName));
-        TopicName = topicName;
+        TopicNames = topicNames ?? [];
         SubscriptionGroupName = subscriptionGroupName;
         RawMessageDelivery = rawMessageDelivery;
         Messages = messages ?? throw new ArgumentNullException(nameof(messages));
@@ -40,10 +40,10 @@ public sealed class SubscriptionMetadata
     public string QueueName { get; }
 
     /// <summary>
-    /// Gets the resolved name of the SNS topic the queue is subscribed to, or
-    /// <see langword="null"/> for point-to-point subscriptions.
+    /// Gets the resolved names of the SNS topics the queue is subscribed to: one for a topic
+    /// subscription, any number for a multi-type queue, and none for a point-to-point subscription.
     /// </summary>
-    public string TopicName { get; }
+    public IReadOnlyList<string> TopicNames { get; }
 
     /// <summary>
     /// Gets the name of the subscription group the queue belongs to.

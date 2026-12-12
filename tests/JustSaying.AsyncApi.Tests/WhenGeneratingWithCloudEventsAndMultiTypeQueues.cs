@@ -135,6 +135,23 @@ public class WhenGeneratingWithCloudEventsAndMultiTypeQueues
     }
 
     [Test]
+    public async Task ThePayloadDocumentsTheOptionalDataSchemaAttribute()
+    {
+        using var document = await GenerateAsync();
+        var root = document.RootElement;
+
+        var payload = root.GetProperty("channels").GetProperty("orderplaced").GetProperty("messages").GetProperty(OrderPlacedType).GetProperty("payload");
+
+        // CloudEvent<T>.DataSchema is written as "dataschema", an absolute URI, when it is set.
+        var dataSchema = payload.GetProperty("properties").GetProperty("dataschema");
+        await Assert.That(dataSchema.GetProperty("type").GetString()).IsEqualTo("string");
+        await Assert.That(dataSchema.GetProperty("format").GetString()).IsEqualTo("uri");
+
+        var required = payload.GetProperty("required").EnumerateArray().Select((r) => r.GetString()).ToList();
+        await Assert.That(required).DoesNotContain("dataschema");
+    }
+
+    [Test]
     public async Task AMultiTypeQueueBecomesOneChannelWithAMessagesMap()
     {
         using var document = await GenerateAsync();

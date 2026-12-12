@@ -79,12 +79,6 @@ static JustSaying.Fluent.SubscriptionsBuilderCloudEventExtensions.ForCloudEventT
 static JustSaying.Fluent.SubscriptionsBuilderCloudEventExtensions.ForCloudEventTopicData<T>(this JustSaying.Fluent.SubscriptionsBuilder subscriptions, JustSaying.Fluent.TopicDestination topic, string type, System.Action<JustSaying.Fluent.TopicSubscriptionBuilder<T>> configure) -> JustSaying.Fluent.SubscriptionsBuilder
 static JustSaying.Fluent.SubscriptionsBuilderCloudEventExtensions.ForCloudEventTopicData<T>(this JustSaying.Fluent.SubscriptionsBuilder subscriptions, System.Action<JustSaying.Fluent.TopicSubscriptionBuilder<T>> configure) -> JustSaying.Fluent.SubscriptionsBuilder
 static JustSaying.Fluent.SubscriptionsBuilderCloudEventExtensions.ForCloudEventTopicData<T>(this JustSaying.Fluent.SubscriptionsBuilder subscriptions, string type = null, System.Action<JustSaying.Fluent.TopicSubscriptionBuilder<T>> configure = null) -> JustSaying.Fluent.SubscriptionsBuilder
-JustSaying.CloudEvents.ICloudEventMessageBodySerializer
-JustSaying.CloudEvents.ICloudEventMessageBodySerializer.DataContentType.get -> string
-JustSaying.CloudEvents.ICloudEventMessageBodySerializer.DataFormat.get -> JustSaying.Messaging.MessageSerialization.IMessageBodyFormat
-JustSaying.CloudEvents.ICloudEventMessageBodySerializer.DataType.get -> System.Type
-JustSaying.CloudEvents.ICloudEventMessageBodySerializer.Source.get -> System.Uri
-JustSaying.CloudEvents.ICloudEventMessageBodySerializer.Type.get -> string
 JustSaying.CloudEvents.CloudEventMessageBodySerializer<TMessage>.DataContentType.get -> string
 JustSaying.CloudEvents.CloudEventMessageBodySerializer<TMessage>.ContentType.get -> string
 JustSaying.CloudEvents.CloudEventMessageBodySerializer<TMessage>.DataFormat.get -> JustSaying.Messaging.MessageSerialization.IMessageBodyFormat

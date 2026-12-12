@@ -21,7 +21,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\JustSaying\JustSaying.csproj" />
-    <ProjectReference Include="..\JustSaying.CloudEvents\JustSaying.CloudEvents.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="ByteBard.AsyncAPI.NET" />

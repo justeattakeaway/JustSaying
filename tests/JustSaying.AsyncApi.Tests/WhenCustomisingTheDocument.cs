@@ -128,4 +128,37 @@ public class WhenCustomisingTheDocument
 
         await Assert.That(JsonNode.DeepEquals(JsonNode.Parse(roundTripped), JsonNode.Parse(plain))).IsTrue();
     }
+
+    [Test]
+    public async Task RepeatedRegistrationsComposeTheirOptionsInCallOrder()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<IAwsClientFactory>(new LocalAwsClientFactory(new InMemoryAwsBus()));
+        services.AddJustSaying((config) =>
+        {
+            config.Messaging((x) => x.WithRegion("eu-west-1"));
+            config.Publications((x) => x.WithTopic<OrderReady>());
+        });
+
+        // For example, a library documents its owner while the application sets its own title.
+        services.AddJustSayingAsyncApi((options) =>
+        {
+            options.Title = "Library title";
+            options.Description = "Order events.";
+        });
+        services.AddJustSayingAsyncApi((options) => options.Title = "Orders API");
+
+        var serviceProvider = services.BuildServiceProvider();
+        await Assert.That(serviceProvider.GetServices<AsyncApiOptions>().Count()).IsEqualTo(1);
+
+        var provider = serviceProvider.GetRequiredService<IAsyncApiDocumentProvider>();
+        using var writer = new StringWriter();
+        await provider.GenerateAsync(provider.GetDocumentNames()[0], writer);
+        using var document = JsonDocument.Parse(writer.ToString());
+
+        var info = document.RootElement.GetProperty("info");
+        await Assert.That(info.GetProperty("title").GetString()).IsEqualTo("Orders API");
+        await Assert.That(info.GetProperty("description").GetString()).IsEqualTo("Order events.");
+    }
 }

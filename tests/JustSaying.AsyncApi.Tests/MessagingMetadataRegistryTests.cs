@@ -25,8 +25,8 @@ public class MessagingMetadataRegistryTests
         var registry = new MessagingMetadataRegistry();
         var messages = new[] { new MessageTypeMetadata(typeof(OrderPlaced), "orderplaced") };
 
-        registry.AddSubscription(new SubscriptionMetadata("orders", "orderplaced", "orders", false, messages));
-        registry.AddSubscription(new SubscriptionMetadata("orders", "orderplaced", "orders", false, messages));
+        registry.AddSubscription(new SubscriptionMetadata("orders", ["orderplaced"], "orders", false, messages));
+        registry.AddSubscription(new SubscriptionMetadata("orders", ["orderplaced"], "orders", false, messages));
 
         await Assert.That(registry.Subscriptions.Count).IsEqualTo(1);
     }

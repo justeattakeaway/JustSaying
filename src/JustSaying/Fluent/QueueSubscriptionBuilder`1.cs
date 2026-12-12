@@ -314,7 +314,7 @@ public sealed class QueueSubscriptionBuilder<T> : ISubscriptionBuilder<T> where 
             // configured region, so it is captured on the subscription rather than as the registry default.
             metadataRegistry.AddSubscription(new SubscriptionMetadata(
                 queueName,
-                topicName: null,
+                topicNames: [],
                 SubscriptionGroupName ?? queueName,
                 RawMessageDelivery,
                 [new MessageTypeMetadata(typeof(T), bus.MessageTypeRegistry.GetLogicalName(typeof(T)), serializer)],

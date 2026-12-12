@@ -423,6 +423,7 @@ public sealed class MultiTypeQueueSubscriptionBuilder : ISubscriptionBuilder<obj
         ISqsQueue sqsQueue;
         string queueName;
         string queueRegion = null;
+        List<string> topicNames = [];
         if (_destination.IsAddress)
         {
             if (_topics.Count > 0)
@@ -523,6 +524,7 @@ public sealed class MultiTypeQueueSubscriptionBuilder : ISubscriptionBuilder<obj
 
                     subscribedTopics.Add(subscribedTopic);
                     topicConfigs.Add(topicConfig);
+                    topicNames.Add(topicConfig.TopicName);
                 }
 
                 bus.AddSubscribedQueue(SubscribedQueue.Owned(region, queueName, subscribedTypes, isMultiType: true, topics: subscribedTopics));
@@ -588,7 +590,7 @@ public sealed class MultiTypeQueueSubscriptionBuilder : ISubscriptionBuilder<obj
             // configured region, so it is captured on the subscription rather than as the registry default.
             metadataRegistry.AddSubscription(new SubscriptionMetadata(
                 queueName,
-                topicName: null,
+                topicNames,
                 _subscriptionGroupName ?? queueName,
                 _rawMessageDelivery,
                 [.. _registrations.Select((r) => new MessageTypeMetadata(r.MessageType, namesByRegistration[r], serializersByRegistration[r]))],

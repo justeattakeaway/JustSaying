@@ -17,7 +17,10 @@ public static class AsyncApiServiceCollectionExtensions
     /// <see cref="IAsyncApiDocumentProvider"/> that generates AsyncAPI 3.1 documents from it.
     /// </summary>
     /// <param name="services">The service collection to add AsyncAPI support to.</param>
-    /// <param name="configure">An optional delegate used to configure the <see cref="AsyncApiOptions"/>.</param>
+    /// <param name="configure">
+    /// An optional delegate used to configure the <see cref="AsyncApiOptions"/>. When this method is called
+    /// more than once, every call's delegate configures the same options, in call order.
+    /// </param>
     /// <returns>The same <see cref="IServiceCollection"/>, for chaining.</returns>
     /// <remarks>
     /// <para>
@@ -44,10 +47,19 @@ public static class AsyncApiServiceCollectionExtensions
     {
         if (services is null) throw new ArgumentNullException(nameof(services));
 
-        var options = new AsyncApiOptions();
+        // A later call configures the options of the first rather than being dropped, so the calls compose.
+        var options = services
+            .FirstOrDefault((descriptor) => descriptor.ServiceType == typeof(AsyncApiOptions) && descriptor.ImplementationInstance is AsyncApiOptions)?
+            .ImplementationInstance as AsyncApiOptions;
+
+        if (options is null)
+        {
+            options = new AsyncApiOptions();
+            services.TryAddSingleton(options);
+        }
+
         configure?.Invoke(options);
 
-        services.TryAddSingleton(options);
         services.TryAddSingleton<IMessagingMetadataRegistry, MessagingMetadataRegistry>();
         services.TryAddSingleton((serviceProvider) => new AsyncApiDocumentGenerator(
             serviceProvider.GetRequiredService<IMessagingMetadataRegistry>(),

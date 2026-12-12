@@ -83,7 +83,7 @@ public sealed class MessagingMetadataRegistry : IMessagingMetadataRegistry
 
         lock (_syncRoot)
         {
-            if (_keys.Add(Key("sub", subscription.QueueName, subscription.TopicName, subscription.SubscriptionGroupName, subscription.Region, subscription.Messages)))
+            if (_keys.Add(Key("sub", subscription.QueueName, string.Join(",", subscription.TopicNames), subscription.SubscriptionGroupName, subscription.Region, subscription.Messages)))
             {
                 _subscriptions.Add(subscription);
             }

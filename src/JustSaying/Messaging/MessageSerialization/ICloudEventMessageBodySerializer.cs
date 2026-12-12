@@ -1,11 +1,10 @@
-using JustSaying.Messaging.MessageSerialization;
-
-namespace JustSaying.CloudEvents;
+namespace JustSaying.Messaging.MessageSerialization;
 
 /// <summary>
-/// Implemented by the CloudEvents serializers to describe the structured-mode envelope they write,
-/// so that tooling (such as AsyncAPI document generation) can document a registration's wire format
-/// from the serializer it actually uses rather than from application-wide configuration.
+/// Implemented by the CloudEvents serializers (in the JustSaying.CloudEvents package) to describe the
+/// structured-mode envelope they write, so that tooling (such as AsyncAPI document generation) can
+/// document a registration's wire format from the serializer it actually uses rather than from
+/// application-wide configuration, without depending on the CloudEvents package itself.
 /// </summary>
 /// <remarks>
 /// The <see cref="IMessageBodyFormat.ContentType"/> of the envelope is
@@ -21,7 +20,7 @@ public interface ICloudEventMessageBodySerializer : IMessageBodyFormat
 
     /// <summary>
     /// Gets the default CloudEvents <c>source</c> written to the envelope, or <see langword="null"/>
-    /// when none is configured (a published <see cref="CloudEvent{T}"/> may still carry its own).
+    /// when none is configured (a published <c>CloudEvent&lt;T&gt;</c> may still carry its own).
     /// </summary>
     Uri Source { get; }
 

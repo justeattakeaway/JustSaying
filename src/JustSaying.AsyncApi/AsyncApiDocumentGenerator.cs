@@ -2,7 +2,6 @@ using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Schema;
 using ByteBard.AsyncAPI.Models;
-using JustSaying.CloudEvents;
 using JustSaying.Messaging.MessageSerialization;
 using JustSaying.Messaging.Metadata;
 using Microsoft.Extensions.Logging;
@@ -141,7 +140,7 @@ internal sealed class AsyncApiDocumentGenerator
                 // A dynamic destination has no static address; there is no channel to document.
                 Warn(
                     DynamicPublicationOmitted,
-                    $"Publication of {Join(publication.Messages)} uses a dynamic destination name computed per message, so it has no static address and is omitted from the AsyncAPI document.");
+                    $"Publication of {JoinUndescribed(publication.Messages)} uses a dynamic destination name computed per message, so it has no static address and is omitted from the AsyncAPI document.");
                 continue;
             }
 
@@ -185,9 +184,12 @@ internal sealed class AsyncApiDocumentGenerator
 
         foreach (var subscription in _registry.Subscriptions)
         {
-            var description = subscription.TopicName != null
-                ? $"The {subscription.QueueName} SQS queue, subscribed to the {subscription.TopicName} SNS topic."
-                : $"The {subscription.QueueName} SQS queue.";
+            var description = subscription.TopicNames.Count switch
+            {
+                0 => $"The {subscription.QueueName} SQS queue.",
+                1 => $"The {subscription.QueueName} SQS queue, subscribed to the {subscription.TopicNames[0]} SNS topic.",
+                _ => $"The {subscription.QueueName} SQS queue, subscribed to the {JoinNames(subscription.TopicNames)} SNS topics.",
+            };
 
             var channel = AddChannel(
                 document,
@@ -258,7 +260,7 @@ internal sealed class AsyncApiDocumentGenerator
         var topicRegions = _registry.Publications
             .Where((p) => p.DestinationKind == MessagingDestinationKind.SnsTopic)
             .Select((p) => p.Region ?? _registry.Region)
-            .Concat(_registry.Subscriptions.Where((s) => s.TopicName != null).Select((s) => s.Region ?? _registry.Region));
+            .Concat(_registry.Subscriptions.Where((s) => s.TopicNames.Count > 0).Select((s) => s.Region ?? _registry.Region));
 
         var queueRegions = _registry.Publications
             .Where((p) => p.DestinationKind == MessagingDestinationKind.SqsQueue)
@@ -546,16 +548,18 @@ internal sealed class AsyncApiDocumentGenerator
     /// </summary>
     private static string DeliveryDescription(SubscriptionMetadata subscription)
     {
-        if (subscription.TopicName == null)
+        if (subscription.TopicNames.Count == 0)
         {
             return subscription.RawMessageDelivery
                 ? "The queue subscription uses raw message delivery: the SQS message body is the documented message payload."
                 : $"The queue subscription accepts the SQS message body either as the documented message payload or wrapped in JustSaying's queue envelope, {QueueEnvelopeShape}, with the documented message payload as the JSON-encoded string in its \"Message\" property.";
         }
 
+        // A queue subscribed to several topics has one subscription per topic, all configured alike.
+        bool single = subscription.TopicNames.Count == 1;
         return subscription.RawMessageDelivery
-            ? "The topic subscription uses raw message delivery: the SQS message body is the documented message payload."
-            : "The topic subscription does not use raw message delivery: the SQS message body is the Amazon SNS notification envelope, and the documented message payload is the JSON-encoded string in its \"Message\" property.";
+            ? $"{(single ? "The topic subscription uses" : "The topic subscriptions use")} raw message delivery: the SQS message body is the documented message payload."
+            : $"{(single ? "The topic subscription does" : "The topic subscriptions do")} not use raw message delivery: the SQS message body is the Amazon SNS notification envelope, and the documented message payload is the JSON-encoded string in its \"Message\" property.";
     }
 
     private AsyncApiMessage CreateMessage(MessageTypeMetadata metadata)
@@ -688,6 +692,7 @@ internal sealed class AsyncApiDocumentGenerator
                 ["type"] = typeSchema,
                 ["time"] = new() { Type = SchemaType.String, Format = "date-time" },
                 ["datacontenttype"] = dataContentTypeSchema,
+                ["dataschema"] = new() { Type = SchemaType.String, Format = "uri" },
                 ["subject"] = new() { Type = SchemaType.String },
                 ["data"] = dataSchema ?? new AsyncApiJsonSchema(),
             },
@@ -793,6 +798,21 @@ internal sealed class AsyncApiDocumentGenerator
 
     private string Join(IReadOnlyList<MessageTypeMetadata> messages)
         => string.Join(", ", messages.Select((m) => FriendlyTypeName(Describe(m).PayloadType)).Distinct(StringComparer.Ordinal));
+
+    /// <summary>
+    /// Names messages that are not documented without describing them, since describing a message
+    /// exports its schema and records its content type, which would leak into the document.
+    /// </summary>
+    private static string JoinUndescribed(IReadOnlyList<MessageTypeMetadata> messages)
+        => string.Join(", ", messages.Select((m) => FriendlyTypeName((m.BodyFormat as ICloudEventMessageBodySerializer)?.DataType ?? m.MessageType)).Distinct(StringComparer.Ordinal));
+
+    private static string JoinNames(IReadOnlyList<string> names)
+        => names.Count switch
+        {
+            1 => names[0],
+            2 => $"{names[0]} and {names[1]}",
+            _ => $"{string.Join(", ", names.Take(names.Count - 1))} and {names[^1]}",
+        };
 
     /// <summary>
     /// Renders a type name for display, expanding closed generics (for example

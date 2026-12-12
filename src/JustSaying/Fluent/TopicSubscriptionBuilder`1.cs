@@ -345,7 +345,7 @@ public sealed class TopicSubscriptionBuilder<T> : ISubscriptionBuilder<T> where 
             metadataRegistry.SetRegion(region);
             metadataRegistry.AddSubscription(new SubscriptionMetadata(
                 subscriptionConfig.QueueName,
-                subscriptionConfig.TopicName,
+                [subscriptionConfig.TopicName],
                 subscriptionConfig.SubscriptionGroupName,
                 subscriptionConfig.RawMessageDelivery,
                 [new MessageTypeMetadata(typeof(T), bus.MessageTypeRegistry.GetLogicalName(typeof(T)), serializer)]));
