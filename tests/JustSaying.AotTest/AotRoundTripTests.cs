@@ -4,6 +4,7 @@ using Amazon;
 using Amazon.SimpleNotificationService;
 using Amazon.SQS;
 using JustSaying.AwsTools;
+using JustSaying.CloudEvents;
 using JustSaying.Messaging;
 using JustSaying.Messaging.MessageHandling;
 using JustSaying.Messaging.MessageSerialization;
@@ -178,6 +179,65 @@ public sealed class AotRoundTripTests
         var received = await provider.GetRequiredService<MessageReceivedSignal<WarehouseEvent>>().Received.Task.WaitAsync(cancellationToken);
 
         await Assert.That(received).IsEqualTo(new StockReserved("sku-1", 2));
+    }
+
+    [Test]
+    [Timeout(30_000)]
+    public async Task CloudEvent_Is_Published_And_Received_Under_Native_Aot(CancellationToken cancellationToken)
+    {
+        var bus = new InMemoryAwsBus();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddSingleton<MessageReceivedSignal<OrderPlaced>>();
+
+        // Registered before AddJustSaying so its serialization factory wins the TryAdd there; the
+        // source-generated options keep the data payload Native AOT-safe.
+        services.AddJustSayingCloudEvents(
+            options =>
+            {
+                options.Source = new Uri("https://orders.example.com/");
+                options.DataContentType = "application/vnd.example.order+json";
+                options.WithCloudEventType<OrderPlaced>("com.example.orders.placed");
+            },
+            new JsonSerializerOptions(SystemTextJsonMessageBodySerializer.DefaultJsonSerializerOptions)
+            {
+                TypeInfoResolver = AotTestSerializerContext.Default,
+            });
+
+        services.AddJustSaying(config =>
+        {
+            config.Messaging(x => x.WithRegion("eu-west-1"))
+                  .Client(x => x.WithClientFactory(() => new InMemoryAwsClientFactory(bus)));
+            config.Publications(x => x.WithTopic<OrderPlaced>());
+            config.Subscriptions(x => x.ForTopic<OrderPlaced>(sub => sub.WithQueueName("aot-test-cloudevents")));
+        });
+        services.AddJustSayingHandler<OrderPlaced, SignallingHandler<OrderPlaced>>();
+
+        await using var provider = services.BuildServiceProvider();
+
+        // The wire format is a structured-mode CloudEvent, with the message (enums as strings) as its data.
+        var json = provider.GetRequiredService<IMessageBodySerializationFactory>()
+            .GetSerializer<OrderPlaced>()
+            .Serialize(new OrderPlaced("order-ce", OrderStatus.Paid));
+
+        using (var envelope = JsonDocument.Parse(json))
+        {
+            var root = envelope.RootElement;
+            await Assert.That(root.GetProperty("specversion").GetString()).IsEqualTo("1.0");
+            await Assert.That(root.GetProperty("type").GetString()).IsEqualTo("com.example.orders.placed");
+            await Assert.That(root.GetProperty("source").GetString()).IsEqualTo("https://orders.example.com/");
+            await Assert.That(root.GetProperty("data").GetProperty("Status").GetString()).IsEqualTo("Paid");
+        }
+
+        await Assert.That(json).Contains("\"datacontenttype\":\"application/vnd.example.order+json\"");
+
+        var (publisher, _) = await StartAsync(provider, cancellationToken);
+
+        await publisher.PublishAsync(new OrderPlaced("order-ce", OrderStatus.Paid), cancellationToken);
+
+        var received = await provider.GetRequiredService<MessageReceivedSignal<OrderPlaced>>().Received.Task.WaitAsync(cancellationToken);
+
+        await Assert.That(received).IsEqualTo(new OrderPlaced("order-ce", OrderStatus.Paid));
     }
 
     [Test]
