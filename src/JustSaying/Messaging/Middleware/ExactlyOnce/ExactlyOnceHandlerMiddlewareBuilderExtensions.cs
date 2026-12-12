@@ -1,3 +1,4 @@
+using JustSaying.Extensions;
 using JustSaying.Messaging.MessageHandling;
 using JustSaying.Models;
 using Microsoft.Extensions.Logging;
@@ -42,8 +43,8 @@ public static class ExactlyOnceHandlerMiddlewareBuilderExtensions
         if (builder.MessageType is { } messageType && !typeof(TMessage).IsAssignableFrom(messageType))
         {
             throw new InvalidOperationException(
-                $"UseExactlyOnce<{typeof(TMessage).Name}> was configured on the pipeline for message type '{messageType.FullName}', " +
-                $"so it could never read a deduplication key from its messages. Use UseExactlyOnce<{messageType.Name}>(\"{lockKey}\", ...) instead.");
+                $"UseExactlyOnce<{typeof(TMessage).ToReadableName()}> was configured on the pipeline for message type '{messageType.ToReadableFullName()}', " +
+                $"so it could never read a deduplication key from its messages. Use UseExactlyOnce<{messageType.ToReadableName()}>(\"{lockKey}\", ...) instead.");
         }
 
         Func<TMessage, string> keySelector = deduplicationKeySelector ?? CreateDefaultKeySelector<TMessage>(lockKey);
@@ -70,9 +71,9 @@ public static class ExactlyOnceHandlerMiddlewareBuilderExtensions
         if (!typeof(Message).IsAssignableFrom(typeof(TMessage)))
         {
             throw new InvalidOperationException(
-                $"Exactly-once handling requires a stable deduplication key for message type '{typeof(TMessage).FullName}', " +
+                $"Exactly-once handling requires a stable deduplication key for message type '{typeof(TMessage).ToReadableFullName()}', " +
                 $"which does not derive from {typeof(Message).FullName}. Provide one via " +
-                $"UseExactlyOnce<{typeof(TMessage).Name}>(\"{lockKey}\", deduplicationKeySelector: m => ...).");
+                $"UseExactlyOnce<{typeof(TMessage).ToReadableName()}>(\"{lockKey}\", deduplicationKeySelector: m => ...).");
         }
 
         return static message => ((Message)(object)message).UniqueKey();

@@ -1,3 +1,4 @@
+using JustSaying.Extensions;
 using JustSaying.Messaging.MessageHandling;
 using Microsoft.Extensions.Logging;
 
@@ -18,9 +19,9 @@ public sealed class ExactlyOnceMiddleware<T>(IMessageLockAsync messageLock, Time
         {
             logger.LogError(
                 "Exactly-once handling for message type '{ExpectedMessageType}' received message with Id '{MessageId}' of type '{MessageType}'; returning message to queue.",
-                typeof(T).FullName,
+                typeof(T).ToReadableFullName(),
                 context.RawMessage?.MessageId,
-                context.Message?.GetType().FullName);
+                context.Message?.GetType().ToReadableFullName());
             return false;
         }
 
@@ -32,7 +33,7 @@ public sealed class ExactlyOnceMiddleware<T>(IMessageLockAsync messageLock, Time
             // so decline the message and leave it for redrive rather than handling it without a lock.
             logger.LogError(
                 "The deduplication key selector for message type '{MessageType}' returned a null or empty key for message with Id '{MessageId}'; returning message to queue.",
-                typeof(T).FullName,
+                typeof(T).ToReadableFullName(),
                 context.RawMessage?.MessageId);
             return false;
         }

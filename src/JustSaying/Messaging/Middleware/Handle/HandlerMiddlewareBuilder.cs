@@ -1,3 +1,4 @@
+using JustSaying.Extensions;
 using JustSaying.Fluent;
 using JustSaying.Messaging;
 using JustSaying.Messaging.MessageHandling;
@@ -181,9 +182,9 @@ Please check the documentation for your container for more details.");
         if (MessageType != null && !middlewares.Any(IsHandlerInvocation))
         {
             throw new InvalidOperationException(
-                $"The middleware pipeline for message type '{MessageType.FullName}' never invokes a handler, so its messages would never be handled. " +
-                $"A middleware configuration replaces the default pipeline, so it must add the handler: call UseDefaults<{MessageType.Name}>(handlerType) " +
-                $"(or UseHandler<{MessageType.Name}>()) in the configuration, after any middleware that should wrap the defaults.");
+                $"The middleware pipeline for message type '{MessageType.ToReadableFullName()}' never invokes a handler, so its messages would never be handled. " +
+                $"A middleware configuration replaces the default pipeline, so it must add the handler: call UseDefaults<{MessageType.ToReadableName()}>(handlerType) " +
+                $"(or UseHandler<{MessageType.ToReadableName()}>()) in the configuration, after any middleware that should wrap the defaults.");
         }
 
         return MiddlewareBuilder.BuildAsync(middlewares.ToArray());

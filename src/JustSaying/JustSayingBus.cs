@@ -308,16 +308,16 @@ public sealed class JustSayingBus : IMessagingBus, IMessagePublisher, IMessageBa
 
                 _log.LogError(
                     "Error publishing message. No publishers registered for message type '{MessageType}'. " + batchHint,
-                    messageType);
+                    messageType.ToReadableFullName());
                 throw new InvalidOperationException(
-                    $"Error publishing message, no publishers registered for message type '{messageType}'. {batchHint}");
+                    $"Error publishing message, no publishers registered for message type '{messageType.ToReadableFullName()}'. {batchHint}");
             }
 
             _log.LogError(
                 "Error publishing message. No publishers registered for message type '{MessageType}'.",
-                messageType);
+                messageType.ToReadableFullName());
             throw new InvalidOperationException(
-                $"Error publishing message, no publishers registered for message type '{messageType}'.");
+                $"Error publishing message, no publishers registered for message type '{messageType.ToReadableFullName()}'.");
         }
 
         return publicationType;
@@ -349,9 +349,9 @@ public sealed class JustSayingBus : IMessagingBus, IMessagePublisher, IMessageBa
         if (interfaces.Count > 1)
         {
             throw new InvalidOperationException(
-                $"Error publishing message of type '{messageType}': it implements more than one interface with a registered publication " +
-                $"({string.Join(", ", interfaces.Select(type => $"'{type}'"))}), so the publication to use is ambiguous. " +
-                $"Register a publication for '{messageType}' or one of its base classes instead.");
+                $"Error publishing message of type '{messageType.ToReadableFullName()}': it implements more than one interface with a registered publication " +
+                $"({string.Join(", ", interfaces.Select(type => $"'{type.ToReadableFullName()}'"))}), so the publication to use is ambiguous. " +
+                $"Register a publication for '{messageType.ToReadableFullName()}' or one of its base classes instead.");
         }
 
         publicationType = interfaces.Count == 1 ? interfaces[0] : null;
@@ -423,7 +423,7 @@ public sealed class JustSayingBus : IMessagingBus, IMessagePublisher, IMessageBa
                 _log.LogError(
                     ex,
                     "Failed to publish a message of type '{MessageType}'. Halting after attempt number {PublishAttemptCount}.",
-                    messageType,
+                    messageType.ToReadableFullName(),
                     attemptCount);
 
                 throw;
@@ -432,7 +432,7 @@ public sealed class JustSayingBus : IMessagingBus, IMessagePublisher, IMessageBa
             _log.LogWarning(
                 ex,
                 "Failed to publish a message of type '{MessageType}'. Retrying after attempt number {PublishAttemptCount} of {PublishFailureReattempts}.",
-                messageType,
+                messageType.ToReadableFullName(),
                 attemptCount,
                 Config.PublishFailureReAttempts);
 
@@ -564,8 +564,8 @@ public sealed class JustSayingBus : IMessagingBus, IMessagePublisher, IMessageBa
 
         if (!TryGetPublicationType(_batchPublishersByType, messageType, out var publicationType))
         {
-            _log.LogError("Error publishing message batch. No publishers registered for message type '{MessageType}'.", messageType);
-            throw new InvalidOperationException($"Error publishing message batch, no publishers registered for message type '{messageType}'.");
+            _log.LogError("Error publishing message batch. No publishers registered for message type '{MessageType}'.", messageType.ToReadableFullName());
+            throw new InvalidOperationException($"Error publishing message batch, no publishers registered for message type '{messageType.ToReadableFullName()}'.");
         }
 
         return publicationType;
@@ -651,7 +651,7 @@ public sealed class JustSayingBus : IMessagingBus, IMessagePublisher, IMessageBa
                         _log.LogError(
                             ex,
                             "Failed to publish a message batch of type '{MessageType}'. Halting after attempt number {PublishAttemptCount}.",
-                            messageType,
+                            messageType.ToReadableFullName(),
                             attemptCount);
 
                         throw;
@@ -660,7 +660,7 @@ public sealed class JustSayingBus : IMessagingBus, IMessagePublisher, IMessageBa
                     _log.LogWarning(
                         ex,
                         "Failed to publish a message batch of type '{MessageType}'. Retrying after attempt number {PublishAttemptCount} of {PublishFailureReattempts}.",
-                        messageType,
+                        messageType.ToReadableFullName(),
                         attemptCount,
                         PublishBatchConfiguration.PublishFailureReAttempts);
 
