@@ -8,7 +8,7 @@ using JustSaying.Messaging;
 using JustSaying.Messaging.MessageHandling;
 using JustSaying.Messaging.MessageSerialization;
 using JustSaying.Models;
-using LocalSqsSnsMessaging;
+using InMemoryAws;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 
@@ -16,7 +16,7 @@ namespace JustSaying.AotTest;
 
 /// <summary>
 /// Exercises JustSaying's full publish -> subscribe -> handle round trip against the
-/// in-memory <see cref="InMemoryAwsBus"/> from LocalSqsSnsMessaging. When this test
+/// in-memory <see cref="InMemoryAwsCloud"/> from InMemoryAws. When this test
 /// project is published with <c>PublishAot=true</c> and the resulting native binary
 /// is run, a pass proves that the configuration, message-pump, and (source-generated)
 /// System.Text.Json serialization paths all survive Native AOT without needing any
@@ -33,7 +33,7 @@ public sealed class AotRoundTripTests
     [Timeout(30_000)]
     public async Task Published_Message_Is_Received_Under_Native_Aot(CancellationToken cancellationToken)
     {
-        await using var provider = BuildServiceProvider(new InMemoryAwsBus(), CreateSerializationFactory());
+        await using var provider = BuildServiceProvider(new InMemoryAwsCloud(), CreateSerializationFactory());
 
         var (publisher, _) = await StartAsync(provider, cancellationToken);
 
@@ -48,7 +48,7 @@ public sealed class AotRoundTripTests
     [Timeout(30_000)]
     public async Task Published_Record_Not_Deriving_From_Message_Is_Received_Under_Native_Aot(CancellationToken cancellationToken)
     {
-        await using var provider = BuildServiceProvider(new InMemoryAwsBus(), CreateSerializationFactory());
+        await using var provider = BuildServiceProvider(new InMemoryAwsCloud(), CreateSerializationFactory());
 
         var (publisher, _) = await StartAsync(provider, cancellationToken);
 
@@ -91,7 +91,7 @@ public sealed class AotRoundTripTests
     [Timeout(30_000)]
     public async Task Heterogeneous_Batch_Is_Received_Under_Native_Aot(CancellationToken cancellationToken)
     {
-        await using var provider = BuildServiceProvider(new InMemoryAwsBus(), CreateSerializationFactory());
+        await using var provider = BuildServiceProvider(new InMemoryAwsCloud(), CreateSerializationFactory());
 
         var (_, batchPublisher) = await StartAsync(provider, cancellationToken);
 
@@ -114,7 +114,7 @@ public sealed class AotRoundTripTests
             TypeInfoResolver = TestMessageOnlySerializerContext.Default,
         };
 
-        await using var provider = BuildServiceProvider(new InMemoryAwsBus(), new SystemTextJsonSerializationFactory(options));
+        await using var provider = BuildServiceProvider(new InMemoryAwsCloud(), new SystemTextJsonSerializationFactory(options));
 
         var exception = Assert.Throws<InvalidOperationException>(() => provider.GetRequiredService<IMessagePublisher>());
 
@@ -133,14 +133,14 @@ public sealed class AotRoundTripTests
             TypeInfoResolver = TestMessageOnlySerializerContext.Default,
         };
 
-        var bus = new InMemoryAwsBus();
+        var cloud = new InMemoryAwsCloud();
         var services = new ServiceCollection();
         services.AddLogging();
         services.TryAddSingleton<IMessageBodySerializationFactory>(new SystemTextJsonSerializationFactory(options));
         services.AddJustSaying(config =>
         {
             config.Messaging(x => x.WithRegion("eu-west-1"))
-                  .Client(x => x.WithClientFactory(() => new InMemoryAwsClientFactory(bus)));
+                  .Client(x => x.WithClientFactory(() => new InMemoryAwsClientFactory(cloud)));
             config.Publications(x => x.WithTopic<OrderPlaced>(topic => topic.WithTopicName(order => $"orders-{order.Status}")));
         });
 
@@ -155,7 +155,7 @@ public sealed class AotRoundTripTests
     [Timeout(30_000)]
     public async Task Derived_Message_Published_To_A_Polymorphic_Base_Type_Is_Received_Under_Native_Aot(CancellationToken cancellationToken)
     {
-        var bus = new InMemoryAwsBus();
+        var cloud = new InMemoryAwsCloud();
         var services = new ServiceCollection();
         services.AddLogging();
         services.AddSingleton<MessageReceivedSignal<WarehouseEvent>>();
@@ -163,7 +163,7 @@ public sealed class AotRoundTripTests
         services.AddJustSaying(config =>
         {
             config.Messaging(x => x.WithRegion("eu-west-1"))
-                  .Client(x => x.WithClientFactory(() => new InMemoryAwsClientFactory(bus)));
+                  .Client(x => x.WithClientFactory(() => new InMemoryAwsClientFactory(cloud)));
             config.Publications(x => x.WithTopic<WarehouseEvent>());
             config.Subscriptions(x => x.ForTopic<WarehouseEvent>(sub => sub.WithQueueName("aot-test-warehouse")));
         });
@@ -241,7 +241,7 @@ public sealed class AotRoundTripTests
     [Test]
     public async Task The_Default_Serializer_Without_A_Context_Fails_At_Bus_Build()
     {
-        await using var provider = BuildServiceProvider(new InMemoryAwsBus(), serializationFactory: null);
+        await using var provider = BuildServiceProvider(new InMemoryAwsCloud(), serializationFactory: null);
 
         var exception = Assert.Throws<InvalidOperationException>(() => provider.GetRequiredService<IMessagingBus>());
 
@@ -259,7 +259,7 @@ public sealed class AotRoundTripTests
         return new SystemTextJsonSerializationFactory(options);
     }
 
-    private static ServiceProvider BuildServiceProvider(InMemoryAwsBus bus, IMessageBodySerializationFactory serializationFactory)
+    private static ServiceProvider BuildServiceProvider(InMemoryAwsCloud cloud, IMessageBodySerializationFactory serializationFactory)
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -277,7 +277,7 @@ public sealed class AotRoundTripTests
         services.AddJustSaying(config =>
         {
             config.Messaging(x => x.WithRegion("eu-west-1"))
-                  .Client(x => x.WithClientFactory(() => new InMemoryAwsClientFactory(bus)));
+                  .Client(x => x.WithClientFactory(() => new InMemoryAwsClientFactory(cloud)));
             config.Publications(x =>
             {
                 x.WithTopic<TestMessage>();
@@ -366,14 +366,14 @@ public sealed class MessageReceivedSignal<T>
 }
 
 /// <summary>
-/// Adapts the in-memory LocalSqsSnsMessaging bus to JustSaying's <see cref="IAwsClientFactory"/>
+/// Adapts the in-memory InMemoryAws cloud to JustSaying's <see cref="IAwsClientFactory"/>
 /// so the whole round trip stays in-process.
 /// </summary>
-public sealed class InMemoryAwsClientFactory(InMemoryAwsBus bus) : IAwsClientFactory
+public sealed class InMemoryAwsClientFactory(InMemoryAwsCloud cloud) : IAwsClientFactory
 {
-    public IAmazonSimpleNotificationService GetSnsClient(RegionEndpoint region) => bus.CreateSnsClient();
+    public IAmazonSimpleNotificationService GetSnsClient(RegionEndpoint region) => cloud.CreateSnsClient(region?.SystemName);
 
-    public IAmazonSQS GetSqsClient(RegionEndpoint region) => bus.CreateSqsClient();
+    public IAmazonSQS GetSqsClient(RegionEndpoint region) => cloud.CreateSqsClient(region?.SystemName);
 }
 
 // JustSaying's JIT default writes enums as strings, but its JsonStringEnumConverter needs dynamic
