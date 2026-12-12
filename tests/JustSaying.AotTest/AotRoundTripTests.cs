@@ -194,6 +194,36 @@ public sealed class AotRoundTripTests
     }
 
     [Test]
+    public async Task The_Default_Options_Are_Read_Only_Without_Rooting_Reflection()
+    {
+        var options = SystemTextJsonMessageBodySerializer.DefaultJsonSerializerOptions;
+
+        await Assert.That(options.IsReadOnly).IsTrue();
+        Assert.Throws<InvalidOperationException>(() => options.PropertyNameCaseInsensitive = false);
+        Assert.Throws<InvalidOperationException>(() => options.TypeInfoResolver = AotTestSerializerContext.Default);
+
+        // Reflection is disabled, so the default options can't provide metadata for any type.
+        await Assert.That(options.TryGetTypeInfo(typeof(TestMessage), out _)).IsFalse();
+    }
+
+    [Test]
+    public async Task A_Copy_Of_The_Default_Options_Can_Be_Customized()
+    {
+        var options = new JsonSerializerOptions(SystemTextJsonMessageBodySerializer.DefaultJsonSerializerOptions)
+        {
+            TypeInfoResolver = AotTestSerializerContext.Default,
+            WriteIndented = true,
+        };
+
+        await Assert.That(options.IsReadOnly).IsFalse();
+        await Assert.That(options.PropertyNameCaseInsensitive).IsTrue();
+
+        var serializer = new SystemTextJsonSerializationFactory(options).GetSerializer<TestMessage>();
+
+        await Assert.That(serializer.Serialize(new TestMessage { Content = "indented" })).Contains(Environment.NewLine);
+    }
+
+    [Test]
     public async Task The_Default_Serializer_Without_A_Context_Fails_At_Bus_Build()
     {
         await using var provider = BuildServiceProvider(new InMemoryAwsBus(), serializationFactory: null);

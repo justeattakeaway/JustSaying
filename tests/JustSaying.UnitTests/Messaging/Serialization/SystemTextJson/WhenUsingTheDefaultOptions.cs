@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using JustSaying.Messaging.MessageSerialization;
 using JustSaying.Models;
 
@@ -7,7 +9,7 @@ namespace JustSaying.UnitTests.Messaging.Serialization.SystemTextJson;
 /// The default options keep binding close to the Newtonsoft.Json defaults of JustSaying v8, so that
 /// ordinary message types don't silently lose data when moving to System.Text.Json.
 /// </summary>
-public class WhenUsingTheDefaultOptions
+public partial class WhenUsingTheDefaultOptions
 {
     private sealed class OrderPlaced : Message
     {
@@ -76,4 +78,37 @@ public class WhenUsingTheDefaultOptions
 
         json.ShouldContain("\"Note\":\"日本語 <b>&'café'</b>\"");
     }
+
+    [Test]
+    public void TheDefaultOptionsAreReadOnly()
+    {
+        var options = SystemTextJsonMessageBodySerializer.DefaultJsonSerializerOptions;
+
+        options.IsReadOnly.ShouldBeTrue();
+        Should.Throw<InvalidOperationException>(() => options.PropertyNameCaseInsensitive = false);
+        Should.Throw<InvalidOperationException>(() => options.Converters.Add(new JsonStringEnumConverter()));
+        Should.Throw<InvalidOperationException>(() => options.TypeInfoResolver = DefaultOptionsContext.Default);
+    }
+
+    [Test]
+    public void ACopyOfTheDefaultOptionsCanBeCustomized()
+    {
+        var options = new JsonSerializerOptions(SystemTextJsonMessageBodySerializer.DefaultJsonSerializerOptions)
+        {
+            TypeInfoResolver = DefaultOptionsContext.Default,
+            WriteIndented = true,
+        };
+
+        options.IsReadOnly.ShouldBeFalse();
+        options.PropertyNameCaseInsensitive.ShouldBeTrue();
+        SystemTextJsonMessageBodySerializer.DefaultJsonSerializerOptions.WriteIndented.ShouldBeFalse();
+
+        var serializer = new SystemTextJsonMessageBodySerializer<OrderShipped>(options);
+
+        serializer.Deserialize("""{"orderId":"O-1","Carrier":"DHL"}""").ShouldBe(new OrderShipped("O-1") { Carrier = "DHL" });
+        serializer.Serialize(new OrderShipped("O-1") { Carrier = "DHL" }).ShouldContain(Environment.NewLine);
+    }
+
+    [JsonSerializable(typeof(OrderShipped))]
+    private sealed partial class DefaultOptionsContext : JsonSerializerContext;
 }

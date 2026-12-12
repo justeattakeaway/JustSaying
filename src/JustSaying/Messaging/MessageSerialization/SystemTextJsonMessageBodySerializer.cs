@@ -4,6 +4,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 #if NET8_0_OR_GREATER
+using System.Text.Json.Serialization.Metadata;
 using System.Runtime.CompilerServices;
 #endif
 
@@ -29,6 +30,10 @@ public static class SystemTextJsonMessageBodySerializer
     /// <see cref="JsonStringEnumConverter"/> isn't added when dynamic code isn't supported (as under Native AOT), so
     /// without that setting enums are written as numbers, and the strings that reflection-based (JIT) producers
     /// send can't be read.
+    /// <para>
+    /// The instance is read-only, because it's shared: modifying it throws <see cref="InvalidOperationException"/>.
+    /// A copy made with <see cref="JsonSerializerOptions(JsonSerializerOptions)"/> can be modified.
+    /// </para>
     /// </remarks>
     public static JsonSerializerOptions DefaultJsonSerializerOptions { get; } = CreateDefaultJsonSerializerOptions();
 
@@ -55,6 +60,26 @@ public static class SystemTextJsonMessageBodySerializer
         }
 #else
         options.Converters.Add(new JsonStringEnumConverter());
+#endif
+
+        // The options are shared, so make them read-only: a change to them would leak into every serializer that
+        // uses them. Making options read-only requires a resolver, so use the reflection-based one that
+        // serialization falls back to anyway, unless reflection is disabled (as under Native AOT), where an empty
+        // resolver keeps the reflection-based one from being rooted. Either way a copy that sets TypeInfoResolver
+        // to a source-generated context replaces it.
+#if NET8_0_OR_GREATER
+        if (!JsonSerializer.IsReflectionEnabledByDefault)
+        {
+            options.TypeInfoResolver = JsonTypeInfoResolver.Combine();
+            options.MakeReadOnly();
+            return options;
+        }
+
+#pragma warning disable IL2026, IL3050
+        options.MakeReadOnly(populateMissingResolver: true);
+#pragma warning restore IL2026, IL3050
+#else
+        options.MakeReadOnly(populateMissingResolver: true);
 #endif
 
         return options;
