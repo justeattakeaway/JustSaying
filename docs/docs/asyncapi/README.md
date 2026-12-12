@@ -32,6 +32,8 @@ builder.Services.AddJustSayingAsyncApi(options =>
 });
 ```
 
+Call it once: the options are registered the first time, and the callback passed to a later call is ignored.
+
 ## Generating the document
 
 `AddJustSayingAsyncApi` registers an `IAsyncApiDocumentProvider`, which writes the document as JSON. It has one document, named `asyncapi`. For example, to serve it from a web application:
@@ -97,7 +99,7 @@ options.Servers["production-sqs"] = new AsyncApiServerOptions
 * Send and receive operations for those channels.
 * Each message, named by its SNS `Subject` (or its `type` for a [CloudEvent](/cloudevents/)), with its content type and a JSON schema of its payload. CloudEvents are described with their envelope.
 
-Payload schemas are generated from the System.Text.Json options each message is serialized with, so they match what's on the wire, including the [default options](/messages/serialization) and any source-generated context. A message sent with a serializer that doesn't describe its format, such as Newtonsoft.Json or a custom one, is documented without a payload schema; see [Writing a serializer](/messages/serialization#writing-a-serializer).
+Payload schemas are generated from the System.Text.Json options each message is serialized with, so they match what's on the wire, including the [default options](/messages/serialization) and any source-generated context. A message sent with a serializer that isn't based on System.Text.Json, such as Newtonsoft.Json, or with a custom serializer that doesn't describe its format, is documented without a payload schema (set `SerializerOptions` to options that match its wire format to get one); see [Writing a serializer](/messages/serialization#writing-a-serializer).
 
 ## Limitations
 

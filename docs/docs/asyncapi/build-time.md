@@ -72,8 +72,8 @@ Anything the generator has to leave out of the document is reported as a build w
 | JSAA102 | A publication with a per-message topic name was left out. |
 | JSAA103 | A payload schema couldn't be generated for a message type. |
 | JSAA104 | Reflection-based serialization is off and the serializer options have no `TypeInfoResolver`, so there are no payload schemas. |
-| JSAA105 | A serializer doesn't describe its format, so its messages have no payload schema. |
-| JSAA106 | A serializer isn't based on System.Text.Json, so its messages have no payload schema. |
+| JSAA105 | A serializer describes its format but isn't based on System.Text.Json (for example Newtonsoft.Json), so its messages have no payload schema. |
+| JSAA106 | A serializer doesn't describe its format (it doesn't implement `IMessageBodyFormat`), so its messages have no payload schema. |
 | JSAA107 | Two message types on one topic or queue have the same name, so only one is documented. |
 
 To silence one, add its code to `MSBuildWarningsAsMessages` (or `MSBuildWarningsNotAsErrors` if warnings are errors):

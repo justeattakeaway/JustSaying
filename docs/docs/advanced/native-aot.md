@@ -43,6 +43,8 @@ A publication or subscription for an abstract class or interface also needs the 
 
 The [CloudEvents](/cloudevents/) `data` payload is serialized with the app's own `IMessageBodySerializationFactory`, so the context you register above covers it too. Add the payload types (`OrderPlaced`), not `CloudEvent<OrderPlaced>`: the envelope is written by JustSaying.
 
+With [`UseAsDefault`](/cloudevents/#an-all-cloudevents-application), register the `SystemTextJsonSerializationFactory` **before** calling `AddJustSayingCloudEvents` (or pass it as `CloudEventOptions.DataSerializationFactory`). Registered after, it replaces CloudEvents as the app-wide serializer and `UseAsDefault` has no effect.
+
 ## What isn't AOT-compatible
 
 * **Newtonsoft.Json.** `NewtonsoftSerializationFactory` is annotated as requiring unreferenced and dynamic code, and produces trim and AOT warnings.

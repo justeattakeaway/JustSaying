@@ -86,6 +86,17 @@ services.AddJustSayingCloudEvents(options =>
 });
 ```
 
+:::warning Registration order
+`UseAsDefault` replaces the app's `IMessageBodySerializationFactory` registration, and the factory registered before it becomes the serializer for the `data` payload. If you register your own factory, such as a source-generated `SystemTextJsonSerializationFactory` for [Native AOT](/advanced/native-aot) or a `NewtonsoftSerializationFactory`, register it **before** calling `AddJustSayingCloudEvents`, or set `DataSerializationFactory` instead. A factory added with `AddSingleton<IMessageBodySerializationFactory>(...)` *after* it replaces CloudEvents as the app-wide serializer, and `UseAsDefault` silently has no effect.
+
+```csharp
+services.AddSingleton<IMessageBodySerializationFactory>(new SystemTextJsonSerializationFactory(options)); // first
+services.AddJustSayingCloudEvents(options => options.UseAsDefault = true);                             // then
+```
+
+`AddJustSaying` itself can come before or after: it only registers its default factory if there isn't one already.
+:::
+
 Once a call has turned `UseAsDefault` on, a later call can't turn it off again: that throws. Plain registrations of the envelope itself, such as `ForTopic<CloudEvent<T>>`, aren't supported this way and fail at startup; use `ForCloudEventTopic<T>`, `HandlingCloudEvent<T>` or `WithCloudEventTopic<T>`.
 
 ## What's supported

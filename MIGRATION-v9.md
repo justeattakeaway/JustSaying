@@ -483,6 +483,8 @@ services.AddJustSayingCloudEvents(options =>
 
 The `data` payload is serialized with the app's own `IMessageBodySerializationFactory` (whatever `AddJustSaying` uses for its other messages), so a source-generated `JsonSerializerContext` registered once for Native AOT covers CloudEvents data too, and the data's JSON matches the rest of the app. Set `CloudEventOptions.DataSerializationFactory` to use a different one.
 
+With `UseAsDefault = true`, **registration order matters**: `AddJustSayingCloudEvents` replaces the `IMessageBodySerializationFactory` registration and captures the one registered before it as the data serializer. Register a custom factory (a source-generated `SystemTextJsonSerializationFactory` for Native AOT, or `NewtonsoftSerializationFactory`) *before* `AddJustSayingCloudEvents`, or set `CloudEventOptions.DataSerializationFactory`. A `services.AddSingleton<IMessageBodySerializationFactory>(...)` added *after* it overrides the CloudEvents factory and silently disables `UseAsDefault`. `AddJustSaying`'s own default composes in either order.
+
 Single-type subscriptions can also override their serializer per registration via `WithMessageBodySerializer(IMessageBodySerializer<T>)`, now available on the `ForTopic<T>`/`ForQueue<T>` builders as well as `ForQueueUrl<T>`/`ForQueueArn<T>`.
 
 ### What is supported
