@@ -1,3 +1,4 @@
+using JustSaying.Extensions;
 using JustSaying.Messaging.Interrogation;
 using HandleMessageMiddleware = JustSaying.Messaging.Middleware.MiddlewareBase<JustSaying.Messaging.Middleware.HandleMessageContext, bool>;
 
@@ -113,7 +114,7 @@ public sealed class MiddlewareMap : IInterrogable
         var middlewares = _middlewares.Select(item =>
             new
             {
-                MessageType = item.Key.type.Name,
+                MessageType = item.Key.type.ToReadableName(),
                 QueueName = item.Key.queueName,
                 MiddlewareChain = item.Value.Interrogate()
             }).ToList();

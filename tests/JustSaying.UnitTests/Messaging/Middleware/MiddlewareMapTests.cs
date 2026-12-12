@@ -203,6 +203,21 @@ public class MiddlewareMapTests
         map.GetForMessage("queue2", typeof(OrderPlaced)).ShouldBeNull();
     }
 
+    [Test]
+    public void InterrogationNamesAGenericMessageTypeReadably()
+    {
+        var map = CreateMiddlewareMap();
+        map.Add<Envelope<SimpleMessage>>("queue", new DelegateMessageHandlingMiddleware<SimpleMessage>(m => Task.FromResult(true)));
+
+        dynamic response = map.Interrogate();
+        IEnumerable<dynamic> middlewares = response.Data.Middlewares;
+
+        string messageType = middlewares.ShouldHaveSingleItem().MessageType;
+        messageType.ShouldBe("Envelope<SimpleMessage>");
+    }
+
+    private sealed class Envelope<T>;
+
     private static MiddlewareMap CreateMiddlewareMap()
     {
         return new MiddlewareMap();

@@ -459,8 +459,7 @@ public sealed class JustSayingBus : IMessagingBus, IMessagePublisher, IMessageBa
     /// <inheritdoc/>
     public InterrogationResult Interrogate()
     {
-        var publisherDescriptions =
-            _publishersByType.ToDictionary(x => x.Key.Name, x => x.Value.Interrogate());
+        var publisherDescriptions = DescribePublishers(_publishersByType);
 
         return new InterrogationResult(new
         {
@@ -469,6 +468,26 @@ public sealed class JustSayingBus : IMessagingBus, IMessagePublisher, IMessageBa
             PublishedMessageTypes = publisherDescriptions,
             SubscriptionGroups = SubscriptionGroups?.Interrogate()
         });
+    }
+
+    /// <summary>
+    /// Keys each publisher by its message type's readable name (<c>CloudEvent&lt;OrderShipped&gt;</c>),
+    /// falling back to the readable namespace-qualified name for any types whose names collide, such as
+    /// two types with the same name in different namespaces.
+    /// </summary>
+    private static Dictionary<string, InterrogationResult> DescribePublishers(Dictionary<Type, IMessagePublisher> publishers)
+    {
+        var collidingNames = new HashSet<string>(
+            publishers.Keys
+                .GroupBy(type => type.ToReadableName(), StringComparer.Ordinal)
+                .Where(group => group.Count() > 1)
+                .Select(group => group.Key),
+            StringComparer.Ordinal);
+
+        return publishers.ToDictionary(
+            x => collidingNames.Contains(x.Key.ToReadableName()) ? x.Key.ToReadableFullName() : x.Key.ToReadableName(),
+            x => x.Value.Interrogate(),
+            StringComparer.Ordinal);
     }
 
     /// <inheritdoc/>
