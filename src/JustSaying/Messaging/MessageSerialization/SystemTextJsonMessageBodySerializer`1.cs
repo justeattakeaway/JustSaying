@@ -1,9 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
+using JustSaying.Extensions;
 #if NET8_0_OR_GREATER
 using System.Diagnostics.CodeAnalysis;
-using System.Runtime.CompilerServices;
-using JustSaying.Extensions;
 #endif
 
 namespace JustSaying.Messaging.MessageSerialization;
@@ -115,9 +114,9 @@ public sealed class SystemTextJsonMessageBodySerializer<T> : IMessageBodySeriali
         }
 
         throw new InvalidOperationException(
-            $"Message type '{typeof(T)}' is {(typeof(T).IsInterface ? "an interface" : "abstract")}, but System.Text.Json isn't configured to serialize it polymorphically. " +
-            $"Messages are serialized as '{typeof(T).Name}', so members of derived types would be silently dropped, and they couldn't be deserialized. " +
-            $"Add [JsonPolymorphic] and a [JsonDerivedType] for each derived type to '{typeof(T).Name}' (or set {nameof(JsonTypeInfo)}.{nameof(JsonTypeInfo.PolymorphismOptions)} in a custom resolver), " +
+            $"Message type '{typeof(T).ToReadableFullName()}' is {(typeof(T).IsInterface ? "an interface" : "abstract")}, but System.Text.Json isn't configured to serialize it polymorphically. " +
+            $"Messages are serialized as '{typeof(T).ToReadableName()}', so members of derived types would be silently dropped, and they couldn't be deserialized. " +
+            $"Add [JsonPolymorphic] and a [JsonDerivedType] for each derived type to '{typeof(T).ToReadableName()}' (or set {nameof(JsonTypeInfo)}.{nameof(JsonTypeInfo.PolymorphismOptions)} in a custom resolver), " +
             "or register the publication or subscription for each concrete type instead.");
     }
 
@@ -151,9 +150,9 @@ public sealed class SystemTextJsonMessageBodySerializer<T> : IMessageBodySeriali
         }
 
         throw new InvalidOperationException(
-            $"No System.Text.Json type information is available for message type '{typeof(T)}', and reflection-based serialization is disabled (for example under Native AOT). " +
+            $"No System.Text.Json type information is available for message type '{typeof(T).ToReadableFullName()}', and reflection-based serialization is disabled (for example under Native AOT). " +
             $"Add the type to a JsonSerializerContext and register it via {nameof(SystemTextJsonSerializationFactory)}, for example: " +
-            $"[JsonSourceGenerationOptions(UseStringEnumConverter = true)] [JsonSerializable(typeof({typeof(T).Name}))] partial class MyJsonContext : JsonSerializerContext; then " +
+            $"[JsonSourceGenerationOptions(UseStringEnumConverter = true)] [JsonSerializable(typeof({typeof(T).ToReadableName()}))] partial class MyJsonContext : JsonSerializerContext; then " +
             $"services.AddSingleton<IMessageBodySerializationFactory>(new {nameof(SystemTextJsonSerializationFactory)}(new JsonSerializerOptions({nameof(SystemTextJsonMessageBodySerializer)}.{nameof(SystemTextJsonMessageBodySerializer.DefaultJsonSerializerOptions)}) {{ TypeInfoResolver = MyJsonContext.Default }})). " +
             "UseStringEnumConverter writes enums as strings, like the reflection-based default; without it they're written as numbers, and the strings that JIT services send can't be read.");
     }

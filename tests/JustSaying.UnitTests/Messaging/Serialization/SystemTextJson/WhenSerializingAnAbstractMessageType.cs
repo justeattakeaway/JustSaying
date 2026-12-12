@@ -59,7 +59,8 @@ public class WhenSerializingAnAbstractMessageType
         var exception = Should.Throw<InvalidOperationException>(
             () => new SystemTextJsonMessageBodySerializer<PlainWarehouseEvent>(SystemTextJsonMessageBodySerializer.DefaultJsonSerializerOptions));
 
-        exception.Message.ShouldContain($"'{typeof(PlainWarehouseEvent)}' is abstract");
+        exception.Message.ShouldContain($"'{typeof(PlainWarehouseEvent).FullName}' is abstract");
+        exception.Message.ShouldContain("to 'PlainWarehouseEvent'");
         exception.Message.ShouldContain("silently dropped");
         exception.Message.ShouldContain("[JsonPolymorphic]");
     }
@@ -70,7 +71,24 @@ public class WhenSerializingAnAbstractMessageType
         var exception = Should.Throw<InvalidOperationException>(
             () => new SystemTextJsonMessageBodySerializer<IPlainWarehouseEvent>(new JsonSerializerOptions()));
 
-        exception.Message.ShouldContain($"'{typeof(IPlainWarehouseEvent)}' is an interface");
+        exception.Message.ShouldContain($"'{typeof(IPlainWarehouseEvent).FullName}' is an interface");
+    }
+
+    public abstract class PlainEnvelope<T>
+    {
+        public T Payload { get; set; }
+    }
+
+    [Test]
+    public void AGenericAbstractClassWithoutPolymorphismIsNamedReadably()
+    {
+        var exception = Should.Throw<InvalidOperationException>(
+            () => new SystemTextJsonMessageBodySerializer<PlainEnvelope<IList<string>>>(SystemTextJsonMessageBodySerializer.DefaultJsonSerializerOptions));
+
+        exception.Message.ShouldContain(
+            $"'{typeof(WhenSerializingAnAbstractMessageType).FullName}+PlainEnvelope<System.Collections.Generic.IList<System.String>>' is abstract");
+        exception.Message.ShouldContain("serialized as 'PlainEnvelope<IList<String>>'");
+        exception.Message.ShouldNotContain("`1");
     }
 
     [Test]

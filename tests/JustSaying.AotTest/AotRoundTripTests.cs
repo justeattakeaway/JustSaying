@@ -224,6 +224,21 @@ public sealed class AotRoundTripTests
     }
 
     [Test]
+    public async Task A_Generic_Message_Type_Missing_From_The_Context_Is_Named_Readably()
+    {
+        var options = new JsonSerializerOptions(SystemTextJsonMessageBodySerializer.DefaultJsonSerializerOptions)
+        {
+            TypeInfoResolver = AotTestSerializerContext.Default,
+        };
+
+        var exception = Assert.Throws<InvalidOperationException>(() => new SystemTextJsonMessageBodySerializer<Envelope<OrderPlaced>>(options));
+
+        await Assert.That(exception.Message).Contains("'JustSaying.AotTest.Envelope<JustSaying.AotTest.OrderPlaced>'");
+        await Assert.That(exception.Message).Contains("[JsonSerializable(typeof(Envelope<OrderPlaced>))]");
+        await Assert.That(exception.Message).DoesNotContain("`1");
+    }
+
+    [Test]
     public async Task The_Default_Serializer_Without_A_Context_Fails_At_Bus_Build()
     {
         await using var provider = BuildServiceProvider(new InMemoryAwsBus(), serializationFactory: null);
@@ -319,6 +334,11 @@ public sealed record OrderPlaced(string OrderId, OrderStatus Status);
 public abstract record WarehouseEvent(string Sku);
 
 public sealed record StockReserved(string Sku, int Quantity) : WarehouseEvent(Sku);
+
+public sealed class Envelope<T>
+{
+    public T Payload { get; set; }
+}
 
 public abstract class PlainWarehouseEvent
 {
