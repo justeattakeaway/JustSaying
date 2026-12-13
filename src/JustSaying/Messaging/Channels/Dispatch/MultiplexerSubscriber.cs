@@ -35,8 +35,26 @@ internal class MultiplexerSubscriber(
                 await rateLimiter.WaitAsync(stoppingToken).ConfigureAwait(false);
             }
 
-            await dispatcher.DispatchMessageAsync(messageContext, stoppingToken)
-                .ConfigureAwait(false);
+            try
+            {
+                await dispatcher.DispatchMessageAsync(messageContext, stoppingToken)
+                    .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                // An exception escaping the middleware pipeline must not stop this subscriber,
+                // otherwise the subscription group is starved of consumers.
+                // The message is not deleted, so it will be redelivered by SQS.
+                logger.LogError(
+                    ex,
+                    "Error dispatching message with Id '{MessageId}' on subscriber {SubscriberId}.",
+                    messageContext.Message?.MessageId,
+                    subscriberId);
+            }
         }
     }
 }
