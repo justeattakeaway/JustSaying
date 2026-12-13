@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using JustSaying.Extensions;
 using JustSaying.Messaging;
 using JustSaying.Messaging.Interrogation;
 using JustSaying.Models;
@@ -34,8 +35,7 @@ internal sealed class DynamicMessagePublisher(
     public async Task PublishAsync(Message message, PublishMetadata metadata, CancellationToken cancellationToken)
     {
         string topicName = _topicNameCustomizer(message);
-        var publisherConfigTask = _publisherConfigurationCache.GetOrAdd(topicName, _ => CreateLazyPublisherConfig(topicName, cancellationToken)).Value;
-        var publisherConfig = await publisherConfigTask;
+        var publisherConfig = await GetPublisherConfigAsync(topicName, cancellationToken).ConfigureAwait(false);
         await publisherConfig.Publisher.PublishAsync(message, metadata, cancellationToken);
     }
 
@@ -53,8 +53,7 @@ internal sealed class DynamicMessagePublisher(
             {
                 string topicName = groupByTopic.Key;
                 var batch = groupByTopic.ToList();
-                var publisherConfigTask = _publisherConfigurationCache.GetOrAdd(topicName, _ => CreateLazyPublisherConfig(topicName, cancellationToken)).Value;
-                var publisherConfig = await publisherConfigTask;
+                var publisherConfig = await GetPublisherConfigAsync(topicName, cancellationToken).ConfigureAwait(false);
                 publisherTask.Add(publisherConfig.BatchPublisher.PublishAsync(batch, metadata, cancellationToken));
             }
         }
@@ -68,12 +67,32 @@ internal sealed class DynamicMessagePublisher(
             .OrderBy(o => o.Key)
             .ToDictionary(x => x.Key, x => interrogate(x.Value.Value.Result));
 
-    private Lazy<Task<StaticPublicationConfiguration>> CreateLazyPublisherConfig(string topicName, CancellationToken cancellationToken)
+    private async Task<StaticPublicationConfiguration> GetPublisherConfigAsync(string topicName, CancellationToken cancellationToken)
+    {
+        var lazyConfig = _publisherConfigurationCache.GetOrAdd(topicName, CreateLazyPublisherConfig);
+        var configTask = lazyConfig.Value;
+
+        try
+        {
+            // The initialization is shared by every publish to this topic, so it is not tied to
+            // this caller's token; the caller can still stop waiting for it.
+            return await configTask.WithCancellation(cancellationToken).ConfigureAwait(false);
+        }
+        catch when (configTask.IsFaulted || configTask.IsCanceled)
+        {
+            // Don't cache a failed initialization, so that the next publish tries again.
+            ((ICollection<KeyValuePair<string, Lazy<Task<StaticPublicationConfiguration>>>>)_publisherConfigurationCache)
+                .Remove(new KeyValuePair<string, Lazy<Task<StaticPublicationConfiguration>>>(topicName, lazyConfig));
+            throw;
+        }
+    }
+
+    private Lazy<Task<StaticPublicationConfiguration>> CreateLazyPublisherConfig(string topicName)
         => new(async () =>
         {
             _logger.LogDebug("Publisher configuration for topic {TopicName} not found. Initializing Topic.", topicName);
             var config = _staticConfigBuilder(topicName);
-            await config.StartupTask(cancellationToken).ConfigureAwait(false);
+            await config.StartupTask(CancellationToken.None).ConfigureAwait(false);
             return config;
         });
 }
