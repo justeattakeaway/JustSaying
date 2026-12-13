@@ -464,7 +464,7 @@ public sealed class JustSayingBus : IMessagingBus, IMessagePublisher, IMessageBa
 
     private IMessageBatchPublisher GetBatchPublishersForMessageType(Type messageType)
     {
-        if (_publishersByType.Count == 0)
+        if (_batchPublishersByType.Count == 0)
         {
             const string errorMessage = "Error publishing message batch, no publishers registered. Has the bus been started?";
             _log.LogError(errorMessage);
