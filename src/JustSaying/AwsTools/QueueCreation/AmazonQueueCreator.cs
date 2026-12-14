@@ -6,22 +6,39 @@ using Microsoft.Extensions.Logging;
 
 namespace JustSaying.AwsTools.QueueCreation;
 
-public class AmazonQueueCreator(IAwsClientFactoryProxy awsClientFactory, ILoggerFactory loggerFactory) : IVerifyAmazonQueues
+public class AmazonQueueCreator(IAwsClientFactoryProxy awsClientFactory, ILoggerFactory loggerFactory) : IVerifyAmazonQueues, ISubscribeQueuesToTopics
 {
     public QueueWithAsyncStartup EnsureTopicExistsWithQueueSubscribed(
         string region,
         SqsReadConfiguration queueConfig)
     {
-        var regionEndpoint = RegionEndpoint.GetBySystemName(region);
-        var sqsClient = awsClientFactory.GetAwsClientFactory().GetSqsClient(regionEndpoint);
-        var snsClient = awsClientFactory.GetAwsClientFactory().GetSnsClient(regionEndpoint);
-
         var queueWithStartup = EnsureQueueExists(region, queueConfig);
+        var subscribeToTopic = SubscribeQueueToTopic(region, queueConfig, queueWithStartup.Queue);
 
         async Task StartupTask(CancellationToken cancellationToken)
         {
             await queueWithStartup.StartupTask.Invoke(cancellationToken).ConfigureAwait(false);
-            var queue = queueWithStartup.Queue;
+            await subscribeToTopic(cancellationToken).ConfigureAwait(false);
+        }
+
+        return new QueueWithAsyncStartup(StartupTask, queueWithStartup.Queue);
+    }
+
+    /// <inheritdoc />
+    Func<CancellationToken, Task> ISubscribeQueuesToTopics.SubscribeQueueToTopic(string region, SqsReadConfiguration queueConfig, ISqsQueue queue)
+        => SubscribeQueueToTopic(region, queueConfig, queue);
+
+    // Subscribes a queue that has already been created (its URL and ARN are known by the time the
+    // returned task runs) to the topic queueConfig names: a topic in this account is created if needed
+    // and allowed to send to the queue; one in another account is only subscribed to.
+    private Func<CancellationToken, Task> SubscribeQueueToTopic(string region, SqsReadConfiguration queueConfig, ISqsQueue queue)
+    {
+        var regionEndpoint = RegionEndpoint.GetBySystemName(region);
+        var sqsClient = awsClientFactory.GetAwsClientFactory().GetSqsClient(regionEndpoint);
+        var snsClient = awsClientFactory.GetAwsClientFactory().GetSnsClient(regionEndpoint);
+
+        async Task StartupTask(CancellationToken cancellationToken)
+        {
             if (TopicExistsInAnotherAccount(queueConfig))
             {
                 var arnProvider = new ForeignTopicArnProvider(regionEndpoint,
@@ -62,7 +79,7 @@ public class AmazonQueueCreator(IAwsClientFactoryProxy awsClientFactory, ILogger
             }
         }
 
-        return new QueueWithAsyncStartup(StartupTask, queueWithStartup.Queue);
+        return StartupTask;
     }
 
     private static bool TopicExistsInAnotherAccount(SqsReadConfiguration queueConfig)

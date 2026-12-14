@@ -1,9 +1,10 @@
+using JustSaying.Extensions;
 using Amazon.SimpleNotificationService;
 using JustSaying.AwsTools.MessageHandling;
 using JustSaying.AwsTools.QueueCreation;
 using JustSaying.Messaging;
 using JustSaying.Messaging.Compression;
-using JustSaying.Models;
+using JustSaying.Messaging.MessageSerialization;
 using Microsoft.Extensions.Logging;
 
 #pragma warning disable CS0618
@@ -25,7 +26,13 @@ internal sealed class StaticPublicationConfiguration(
         SnsWriteConfiguration writeConfiguration,
         IAmazonSimpleNotificationService snsClient,
         ILoggerFactory loggerFactory,
-        JustSayingBus bus) where T : Message
+        JustSayingBus bus,
+        Func<Exception, object, bool> exceptionHandler = null,
+        Func<Exception, IReadOnlyCollection<object>, bool> exceptionBatchHandler = null,
+        IServiceResolver serviceResolver = null,
+        Func<IServiceResolver, IMessageBodySerializer<T>> serializerFactory = null,
+        Func<IMessageTypeRegistry, string> subjectResolver = null,
+        SharedPublicationStartup sharedStartup = null) where T : class
     {
         var readConfiguration = new SqsReadConfiguration(SubscriptionType.ToTopic)
         {
@@ -34,23 +41,33 @@ internal sealed class StaticPublicationConfiguration(
 
         readConfiguration.ApplyTopicNamingConvention<T>(bus.Config.TopicNamingConvention);
 
-        var compressionOptions = writeConfiguration.CompressionOptions ?? bus.Config.DefaultCompressionOptions;
-        var serializer = bus.MessageBodySerializerFactory.GetSerializer<T>();
-        var subjectProvider = bus.Config.MessageSubjectProvider;
-        var subject = writeConfiguration.SubjectSet ? writeConfiguration.Subject : subjectProvider.GetSubjectForType(typeof(T));
+        if (ResourceNameValidator.GetTopicNameError(readConfiguration.TopicName) is { } topicNameError)
+        {
+            throw new ConfigurationErrorsException($"Invalid configuration. {topicNameError} (in the topic publication for '{typeof(T).ToReadableFullName()}')");
+        }
+
+        // Already resolved against the bus default (which self-describing publications don't take).
+        var compressionOptions = writeConfiguration.CompressionOptions;
+        var serializer = (serializerFactory is null
+            ? bus.MessageBodySerializerFactory.GetSerializer<T>()
+            : serializerFactory(serviceResolver)).Erase();
+        var subject = writeConfiguration.SubjectSet
+            ? writeConfiguration.Subject
+            : subjectResolver?.Invoke(bus.MessageTypeRegistry) ?? bus.MessageTypeRegistry.GetLogicalName(typeof(T));
 
         var eventPublisher = new SnsMessagePublisher(
             snsClient,
-            new OutboundMessageConverter(PublishDestinationType.Topic, serializer, new MessageCompressionRegistry([new GzipMessageBodyCompression()]), compressionOptions, subject, writeConfiguration.IsRawMessage),
+            new OutboundMessageConverter(PublishDestinationType.Topic, serializer, bus.CompressionRegistry, compressionOptions, subject, writeConfiguration.IsRawMessage),
             loggerFactory,
-            null,
-            null)
+            exceptionHandler ?? writeConfiguration.HandleException,
+            exceptionBatchHandler,
+            bus.MessageMetadataProvider)
         {
             MessageResponseLogger = bus.Config.MessageResponseLogger,
             MessageBatchResponseLogger = bus.PublishBatchConfiguration?.MessageBatchResponseLogger
         };
 
-        var snsTopic = new SnsTopicByName(
+        var ownTopic = new SnsTopicByName(
             readConfiguration.TopicName,
             snsClient,
             loggerFactory)
@@ -58,22 +75,32 @@ internal sealed class StaticPublicationConfiguration(
             Tags = tags
         };
 
-        async Task StartupTask(CancellationToken cancellationToken)
+        async Task EnsureTopicAsync(CancellationToken cancellationToken)
         {
             if (writeConfiguration.Encryption != null)
             {
-                await snsTopic.CreateWithEncryptionAsync(writeConfiguration.Encryption, cancellationToken)
+                await ownTopic.CreateWithEncryptionAsync(writeConfiguration.Encryption, cancellationToken)
                     .ConfigureAwait(false);
             }
             else
             {
-                await snsTopic.CreateAsync(cancellationToken).ConfigureAwait(false);
+                await ownTopic.CreateAsync(cancellationToken).ConfigureAwait(false);
             }
 
-            await snsTopic.EnsurePolicyIsUpdatedAsync(bus.Config.AdditionalSubscriberAccounts)
+            await ownTopic.EnsurePolicyIsUpdatedAsync(bus.Config.AdditionalSubscriberAccounts)
                 .ConfigureAwait(false);
 
-            await snsTopic.ApplyTagsAsync(cancellationToken).ConfigureAwait(false);
+            await ownTopic.ApplyTagsAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        // Publications sharing a topic (a CloudEvents registration's T and CloudEvent<T>) create it once.
+        var (snsTopic, ensureTopic) = sharedStartup is null
+            ? (ownTopic, EnsureTopicAsync)
+            : sharedStartup.GetOrAdd($"topic:{readConfiguration.TopicName}", ownTopic, EnsureTopicAsync);
+
+        async Task StartupTask(CancellationToken cancellationToken)
+        {
+            await ensureTopic(cancellationToken).ConfigureAwait(false);
 
             eventPublisher.Arn = snsTopic.Arn;
 
