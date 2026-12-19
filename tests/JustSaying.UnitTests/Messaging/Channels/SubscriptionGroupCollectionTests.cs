@@ -95,9 +95,7 @@ public class SubscriptionGroupCollectionTests
         var bus = new JustSaying.JustSayingBus(config, new NewtonsoftSerializationFactory(), MessageReceivePauseSignal, LoggerFactory, MessageMonitor);
 
         var defaultSubscriptionSettings = new SubscriptionGroupSettingsBuilder()
-            .WithDefaultMultiplexerCapacity(1)
             .WithDefaultPrefetch(1)
-            .WithDefaultBufferSize(1)
             .WithDefaultConcurrencyLimit(1);
 
         bus.SetGroupSettings(defaultSubscriptionSettings, new Dictionary<string, SubscriptionGroupConfigBuilder>());

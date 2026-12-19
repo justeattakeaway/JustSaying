@@ -12,6 +12,7 @@ public class FakeSqsQueue(Func<CancellationToken, Task<IEnumerable<Message>>> me
     private int _messageReceived;
     private readonly ConcurrentBag<FakeDeleteMessageRequest> _deleteMessageRequests = [];
     private readonly ConcurrentBag<FakeChangeMessageVisibilityRequest> _changeMessageVisibilityRequests = [];
+    private readonly ConcurrentQueue<FakeChangeMessageVisibilityRequest> _changeMessageVisibilityBatchRequests = [];
     private readonly ConcurrentBag<FakeTagQueueRequest> _tagQueueRequests = [];
     private readonly ConcurrentBag<FakeReceiveMessagesRequest> _receiveMessageRequests = [];
     private readonly object _messageLock = new();
@@ -30,6 +31,7 @@ public class FakeSqsQueue(Func<CancellationToken, Task<IEnumerable<Message>>> me
 
     public IReadOnlyCollection<FakeDeleteMessageRequest> DeleteMessageRequests => _deleteMessageRequests;
     public IReadOnlyCollection<FakeChangeMessageVisibilityRequest> ChangeMessageVisibilityRequests => _changeMessageVisibilityRequests;
+    public IReadOnlyCollection<FakeChangeMessageVisibilityRequest> ChangeMessageVisibilityBatchRequests => _changeMessageVisibilityBatchRequests;
     public IReadOnlyCollection<FakeTagQueueRequest> TagQueueRequests => _tagQueueRequests;
     public IReadOnlyCollection<FakeReceiveMessagesRequest> ReceiveMessageRequests => _receiveMessageRequests;
 
@@ -78,5 +80,25 @@ public class FakeSqsQueue(Func<CancellationToken, Task<IEnumerable<Message>>> me
     {
         _changeMessageVisibilityRequests.Add(new FakeChangeMessageVisibilityRequest(queueUrl, receiptHandle, visibilityTimeoutInSeconds));
         return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Gets or sets how to answer <see cref="ChangeMessageVisibilityBatchAsync"/>. By default every entry succeeds.
+    /// </summary>
+    public Func<List<ChangeMessageVisibilityBatchRequestEntry>, Task<ChangeMessageVisibilityBatchResponse>> ChangeMessageVisibilityBatchResponder { get; set; }
+        = entries => Task.FromResult(new ChangeMessageVisibilityBatchResponse
+        {
+            Successful = [.. entries.Select(entry => new ChangeMessageVisibilityBatchResultEntry { Id = entry.Id })],
+            Failed = [],
+        });
+
+    public Task<ChangeMessageVisibilityBatchResponse> ChangeMessageVisibilityBatchAsync(string queueUrl, List<ChangeMessageVisibilityBatchRequestEntry> entries, CancellationToken cancellationToken)
+    {
+        foreach (var entry in entries)
+        {
+            _changeMessageVisibilityBatchRequests.Enqueue(new FakeChangeMessageVisibilityRequest(queueUrl, entry.ReceiptHandle, entry.VisibilityTimeout ?? 0));
+        }
+
+        return ChangeMessageVisibilityBatchResponder(entries);
     }
 }

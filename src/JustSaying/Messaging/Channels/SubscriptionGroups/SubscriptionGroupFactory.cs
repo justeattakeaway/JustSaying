@@ -1,6 +1,8 @@
 using JustSaying.AwsTools.MessageHandling;
 using JustSaying.AwsTools.MessageHandling.Dispatch;
+using JustSaying.AwsTools;
 using JustSaying.Messaging.Channels.Dispatch;
+using JustSaying.Messaging.Channels.Flow;
 using JustSaying.Messaging.Channels.Multiplexer;
 using JustSaying.Messaging.Channels.Receive;
 using JustSaying.Messaging.Middleware.Receive;
@@ -86,14 +88,18 @@ internal sealed class SubscriptionGroupFactory : ISubscriptionGroupFactory
 
     private ISubscriptionGroup Create(ReceiveMiddleware receiveMiddleware, SubscriptionGroupSettings settings)
     {
-        var multiplexer = CreateMultiplexer(settings.MultiplexerCapacity);
-        ICollection<IMessageReceiveBuffer> receiveBuffers = CreateBuffers(receiveMiddleware, settings);
+        var (flow, queueFlows) = CreateFlow(settings);
+
+        // How many messages the group holds is limited by its flow, so the channels between the
+        // receive buffers, the multiplexer and the subscribers only need to be big enough not to stall.
+        var multiplexer = CreateMultiplexer(Math.Max(1, settings.ConcurrencyLimit));
+        ICollection<IMessageReceiveBuffer> receiveBuffers = CreateBuffers(receiveMiddleware, settings, queueFlows);
 
         IRateLimiter rateLimiter = settings.ConcurrencyLimitType == ConcurrencyLimitType.MessagesPerSecond
             ? new TokenBucketRateLimiter(settings.ConcurrencyLimit, TimeSpan.FromSeconds(1), TimeProvider)
             : null;
 
-        ICollection<IMultiplexerSubscriber> subscribers = CreateSubscribers(settings, rateLimiter);
+        ICollection<IMultiplexerSubscriber> subscribers = CreateSubscribers(settings, rateLimiter, flow);
 
         foreach (IMessageReceiveBuffer receiveBuffer in receiveBuffers)
         {
@@ -111,12 +117,45 @@ internal sealed class SubscriptionGroupFactory : ISubscriptionGroupFactory
             multiplexer,
             subscribers,
             rateLimiter,
-            _loggerFactory.CreateLogger<SubscriptionGroup>());
+            _loggerFactory.CreateLogger<SubscriptionGroup>(),
+            flow);
     }
+
+    private (SubscriptionGroupFlow Flow, Dictionary<SqsSource, QueueFlow> Queues) CreateFlow(SubscriptionGroupSettings settings)
+    {
+        int prefetch = Math.Max(1, settings.Prefetch);
+        int limit = Math.Max(1, settings.ConcurrencyLimit);
+
+        var visibilityTimeouts = settings.QueueSources.ToDictionary(source => source, source => VisibilityTimeoutOf(source.SqsQueue));
+
+        // Aim for messages to wait no more than a quarter of the shortest lease for a handler.
+        var shortestLease = visibilityTimeouts.Values.Where(vt => vt is not null).Select(vt => vt.Value).DefaultIfEmpty(JustSayingConstants.DefaultVisibilityTimeout).Min();
+        var targetWait = TimeSpan.FromTicks((long)(shortestLease.Ticks * ReceiveCreditController.TargetWaitFraction));
+
+        var credits = settings.ConcurrencyLimitType == ConcurrencyLimitType.MessagesPerSecond
+            ? ReceiveCreditController.ForRate(limit, prefetch, targetWait)
+            : new ReceiveCreditController(limit, prefetch, targetWait);
+
+        var flow = new SubscriptionGroupFlow(
+            settings.Name,
+            credits,
+            new VisibilityRenewalOptions(settings.VisibilityRenewal, settings.MaxVisibilityRenewal),
+            TimeProvider,
+            _loggerFactory.CreateLogger<SubscriptionGroupFlow>());
+
+        var queues = settings.QueueSources.ToDictionary(source => source, source => flow.AddQueue(source.SqsQueue, visibilityTimeouts[source]));
+        return (flow, queues);
+    }
+
+#pragma warning disable CS0618 // The queue types are obsolete for general use, not for JustSaying itself
+    private static TimeSpan? VisibilityTimeoutOf(ISqsQueue queue)
+        => queue is SqsQueueByNameBase { VisibilityTimeout: var vt } && vt > TimeSpan.Zero ? vt : null;
+#pragma warning restore CS0618
 
     private List<IMessageReceiveBuffer> CreateBuffers(
         ReceiveMiddleware receiveMiddleware,
-        SubscriptionGroupSettings subscriptionGroupSettings)
+        SubscriptionGroupSettings subscriptionGroupSettings,
+        Dictionary<SqsSource, QueueFlow> queueFlows)
     {
         List<IMessageReceiveBuffer> buffers = [];
 
@@ -124,9 +163,10 @@ internal sealed class SubscriptionGroupFactory : ISubscriptionGroupFactory
 
         foreach (SqsSource queue in subscriptionGroupSettings.QueueSources)
         {
+            int prefetch = Math.Max(1, subscriptionGroupSettings.Prefetch);
             var buffer = new MessageReceiveBuffer(
-                subscriptionGroupSettings.Prefetch,
-                subscriptionGroupSettings.BufferSize,
+                prefetch,
+                prefetch,
                 subscriptionGroupSettings.ReceiveBufferReadTimeout,
                 subscriptionGroupSettings.ReceiveMessagesWaitTime,
                 queue,
@@ -134,7 +174,8 @@ internal sealed class SubscriptionGroupFactory : ISubscriptionGroupFactory
                 _messageReceivePauseSignal,
                 _monitor,
                 logger,
-                TimeProvider);
+                TimeProvider,
+                queueFlows[queue]);
 
             buffers.Add(buffer);
         }
@@ -149,7 +190,7 @@ internal sealed class SubscriptionGroupFactory : ISubscriptionGroupFactory
             _loggerFactory.CreateLogger<MergingMultiplexer>());
     }
 
-    private List<IMultiplexerSubscriber> CreateSubscribers(SubscriptionGroupSettings settings, IRateLimiter rateLimiter)
+    private List<IMultiplexerSubscriber> CreateSubscribers(SubscriptionGroupSettings settings, IRateLimiter rateLimiter, SubscriptionGroupFlow flow)
     {
         var logger = _loggerFactory.CreateLogger<MultiplexerSubscriber>();
 
@@ -158,7 +199,9 @@ internal sealed class SubscriptionGroupFactory : ISubscriptionGroupFactory
                 _messageDispatcher,
                 $"{settings.Name}-subscriber-{index}",
                 logger,
-                rateLimiter))
+                rateLimiter,
+                flow,
+                TimeProvider))
             .ToList();
     }
 }

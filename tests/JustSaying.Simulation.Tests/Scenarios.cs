@@ -74,4 +74,17 @@ public static class Scenarios
         MessagesPerQueue = 1_200,
         Consumers = 3,
     };
+
+    /// <summary>
+    /// 1,000 messages where most handlers take 100ms but every tenth takes 40 seconds, longer than the
+    /// lease: the average handler time hides the slow ones, so they need renewal while fast ones
+    /// keep the workers busy.
+    /// </summary>
+    public static Scenario Bimodal { get; } = new()
+    {
+        Name = "bimodal handlers",
+        MessagesPerQueue = 1_000,
+        HandlerTimeForSeq = seq => seq % 10 == 0 ? TimeSpan.FromSeconds(40) : TimeSpan.FromMilliseconds(100),
+        TimeLimit = TimeSpan.FromHours(1),
+    };
 }

@@ -16,6 +16,7 @@ Runs subscriber workloads against InMemoryAws in **virtual time**. Every clock i
   - redeliveries
   - leases that lapsed before or during handling
   - deletes that used a superseded receipt handle (SQS reports success but deletes nothing)
+  - calls to renew visibility
   - messages dead-lettered after being handled
   - how long messages waited before a handler started
 
@@ -25,7 +26,7 @@ Runs subscriber workloads against InMemoryAws in **virtual time**. Every clock i
 var result = await SimulationRunner.RunAsync(Scenarios.SingleQueueBacklog with
 {
     ConcurrencyLimit = 16,
-    ConfigureGroup = g => g.WithMultiplexerCapacity(1).WithBufferSize(1),
+    ConfigureGroup = g => g.WithVisibilityRenewal(false),
 });
 
 result.DuplicateInvocations.ShouldBe(0);

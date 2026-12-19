@@ -38,6 +38,9 @@ public abstract class SqsQueueByNameBase : ISqsQueue
     public Task ChangeMessageVisibilityAsync(string queueUrl, string receiptHandle, int visibilityTimeoutInSeconds, CancellationToken cancellationToken)
         => Client.ChangeMessageVisibilityAsync(queueUrl, receiptHandle, visibilityTimeoutInSeconds, cancellationToken);
 
+    public Task<ChangeMessageVisibilityBatchResponse> ChangeMessageVisibilityBatchAsync(string queueUrl, List<ChangeMessageVisibilityBatchRequestEntry> entries, CancellationToken cancellationToken)
+        => Client.ChangeMessageVisibilityBatchAsync(queueUrl, entries, cancellationToken);
+
     public Uri Uri { get; private set; }
     protected IAmazonSQS Client { get; }
     public string QueueName { get; }

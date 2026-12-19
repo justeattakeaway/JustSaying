@@ -65,7 +65,9 @@ public class WhenListeningStartsAndStops : BaseSubscriptionGroupTests
     [Test]
     public void TheMaxMessageAllowanceIsGrabbed()
     {
-        _queue.ReceiveMessageRequests.ShouldAllBe(req => req.MaxNumOfMessages == _expectedMaxMessageCount);
+        // The first receive fills a batch; later ones ask only for what the group has room for
+        _queue.ReceiveMessageRequests.ShouldContain(req => req.MaxNumOfMessages == _expectedMaxMessageCount);
+        _queue.ReceiveMessageRequests.ShouldAllBe(req => req.MaxNumOfMessages >= 1 && req.MaxNumOfMessages <= _expectedMaxMessageCount);
     }
 
     [Test]

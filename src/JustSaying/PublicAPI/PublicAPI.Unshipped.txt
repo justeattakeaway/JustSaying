@@ -465,3 +465,16 @@ JustSaying.Messaging.MessageSerialization.ICloudEventMessageBodySerializer.Type.
 JustSaying.Messaging.MessageSerialization.ISystemTextJsonMessageBodySerializer
 JustSaying.Messaging.MessageSerialization.ISystemTextJsonMessageBodySerializer.SerializerOptions.get -> System.Text.Json.JsonSerializerOptions
 JustSaying.Messaging.MessageSerialization.SystemTextJsonMessageBodySerializer<T>.SerializerOptions.get -> System.Text.Json.JsonSerializerOptions
+JustSaying.AwsTools.MessageHandling.ISqsQueue.ChangeMessageVisibilityBatchAsync(string queueUrl, System.Collections.Generic.List<Amazon.SQS.Model.ChangeMessageVisibilityBatchRequestEntry> entries, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Amazon.SQS.Model.ChangeMessageVisibilityBatchResponse>
+JustSaying.AwsTools.MessageHandling.SqsQueueByNameBase.ChangeMessageVisibilityBatchAsync(string queueUrl, System.Collections.Generic.List<Amazon.SQS.Model.ChangeMessageVisibilityBatchRequestEntry> entries, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task<Amazon.SQS.Model.ChangeMessageVisibilityBatchResponse>
+JustSaying.Messaging.Channels.SubscriptionGroups.ISubscriptionGroupSettings.MaxVisibilityRenewal.get -> System.TimeSpan
+JustSaying.Messaging.Channels.SubscriptionGroups.ISubscriptionGroupSettings.VisibilityRenewal.get -> bool
+JustSaying.Messaging.Channels.SubscriptionGroups.SubscriptionGroupConfigBuilder.WithMaxVisibilityRenewal(System.TimeSpan maxVisibilityRenewal) -> JustSaying.Messaging.Channels.SubscriptionGroups.SubscriptionGroupConfigBuilder
+JustSaying.Messaging.Channels.SubscriptionGroups.SubscriptionGroupConfigBuilder.WithVisibilityRenewal(bool enabled) -> JustSaying.Messaging.Channels.SubscriptionGroups.SubscriptionGroupConfigBuilder
+JustSaying.Messaging.Channels.SubscriptionGroups.SubscriptionGroupSettingsBuilder.MaxVisibilityRenewal.get -> System.TimeSpan
+JustSaying.Messaging.Channels.SubscriptionGroups.SubscriptionGroupSettingsBuilder.VisibilityRenewal.get -> bool
+JustSaying.Messaging.Channels.SubscriptionGroups.SubscriptionGroupSettingsBuilder.WithDefaultMaxVisibilityRenewal(System.TimeSpan maxVisibilityRenewal) -> JustSaying.Messaging.Channels.SubscriptionGroups.SubscriptionGroupSettingsBuilder
+JustSaying.Messaging.Channels.SubscriptionGroups.SubscriptionGroupSettingsBuilder.WithDefaultVisibilityRenewal(bool enabled) -> JustSaying.Messaging.Channels.SubscriptionGroups.SubscriptionGroupSettingsBuilder
+JustSaying.Messaging.Channels.SubscriptionGroups.SubscriptionGroupSettings.MaxVisibilityRenewal.get -> System.TimeSpan
+JustSaying.Messaging.Channels.SubscriptionGroups.SubscriptionGroupSettings.VisibilityRenewal.get -> bool
+static JustSaying.Messaging.Channels.SubscriptionGroups.SubscriptionGroupSettingsBuilder.DefaultMaxVisibilityRenewal.get -> System.TimeSpan

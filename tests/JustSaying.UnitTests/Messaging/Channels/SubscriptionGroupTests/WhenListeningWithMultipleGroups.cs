@@ -57,9 +57,8 @@ public class WhenListeningWithMultipleGroups : BaseSubscriptionGroupTests
                 "queueA", new SubscriptionGroupConfigBuilder("queueA")
                     .AddQueue(_queueA)
                     .WithPrefetch(5)
-                    .WithBufferSize(20)
                     .WithConcurrencyLimit(1)
-                    .WithMultiplexerCapacity(30)
+                    .WithMaxVisibilityRenewal(TimeSpan.FromMinutes(5))
             },
             { "queueB", new SubscriptionGroupConfigBuilder("queueB").AddQueue(_queueB) }
         };

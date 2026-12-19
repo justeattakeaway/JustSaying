@@ -52,4 +52,34 @@ public static class JustSayingDiagnostics
 
     internal static readonly Counter<long> MessagesThrottled =
         Meter.CreateCounter<long>("justsaying.messages.throttled", unit: "{event}", description: "Number of times message receiving was throttled.");
+
+    // Subscriber flow. Each is tagged with the subscription group and, except for the receive
+    // target, the queue.
+
+    internal const string SubscriptionGroupTag = "justsaying.subscription_group";
+    internal const string DestinationNameTag = "messaging.destination.name";
+
+    internal static readonly UpDownCounter<long> MessagesBuffered =
+        Meter.CreateUpDownCounter<long>("justsaying.messages.buffered", unit: "{message}", description: "Messages received from SQS that have not yet been given to a handler.");
+
+    internal static readonly UpDownCounter<long> MessagesInFlight =
+        Meter.CreateUpDownCounter<long>("justsaying.messages.in_flight", unit: "{message}", description: "Messages being handled.");
+
+    internal static readonly Histogram<double> MessageWaitDuration =
+        Meter.CreateHistogram<double>("justsaying.message.wait.duration", unit: "s", description: "Time from a message being received to a handler starting on it.");
+
+    internal static readonly Histogram<double> MessageLeaseUsed =
+        Meter.CreateHistogram<double>("justsaying.message.lease.used", unit: "1", description: "Fraction of a message's visibility timeout used up before a handler started on it.");
+
+    internal static readonly Counter<long> MessageLeasesLost =
+        Meter.CreateCounter<long>("justsaying.message.lease.lost", unit: "{message}", description: "Messages whose visibility timeout lapsed before they were handled and deleted, so SQS may deliver them again.");
+
+    internal static readonly Histogram<long> MessageReceiveCount =
+        Meter.CreateHistogram<long>("justsaying.message.receive_count", unit: "{receive}", description: "How many times SQS had delivered a message (ApproximateReceiveCount) when a handler started on it.");
+
+    internal static readonly Counter<long> VisibilityRenewals =
+        Meter.CreateCounter<long>("justsaying.visibility.renewals", unit: "{message}", description: "Visibility timeout extensions made for messages that were still buffered or being handled.");
+
+    internal static readonly Histogram<long> ReceiveRequested =
+        Meter.CreateHistogram<long>("justsaying.receive.requested", unit: "{message}", description: "Number of messages asked for in each receive.");
 }

@@ -43,7 +43,6 @@ builder.Services.AddJustSaying(config =>
     {
         x.WithSubscriptionGroup("GroupA",
             c => c.WithPrefetch(10)
-                .WithMultiplexerCapacity(10)
                 .WithConcurrencyLimit(5));
 
         // Creates the following if they do not already exist

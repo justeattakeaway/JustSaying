@@ -5,6 +5,7 @@ using JustSaying.AwsTools;
 using JustSaying.AwsTools.MessageHandling;
 using JustSaying.Extensions;
 using JustSaying.Messaging.Channels.Context;
+using JustSaying.Messaging.Channels.Flow;
 using JustSaying.Messaging.Channels.SubscriptionGroups;
 using JustSaying.Messaging.Interrogation;
 using JustSaying.Messaging.Middleware;
@@ -29,6 +30,7 @@ internal class MessageReceiveBuffer : IMessageReceiveBuffer
     private readonly IMessageMonitor _monitor;
     private readonly ILogger _logger;
     private readonly TimeProvider _timeProvider;
+    private readonly QueueFlow _flow;
 
     private readonly HashSet<string> _requestMessageAttributeNames = new();
 
@@ -46,9 +48,11 @@ internal class MessageReceiveBuffer : IMessageReceiveBuffer
         IMessageReceivePauseSignal messageReceivePauseSignal,
         IMessageMonitor monitor,
         ILogger<IMessageReceiveBuffer> logger,
-        TimeProvider timeProvider = null)
+        TimeProvider timeProvider = null,
+        QueueFlow flow = null)
     {
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _flow = flow;
         _prefetch = prefetch;
         _bufferSize = bufferSize;
         _readTimeout = readTimeout;
@@ -88,20 +92,46 @@ internal class MessageReceiveBuffer : IMessageReceiveBuffer
                     continue;
                 }
 
+                int requested;
                 using (_monitor.MeasureThrottle(_timeProvider))
                 {
-                    bool canWrite = await writer.WaitToWriteAsync(stoppingToken).ConfigureAwait(false);
+                    // Wait until the subscription group has room for more messages, and ask SQS only
+                    // for as many as it has room for.
+                    requested = _flow is null
+                        ? _prefetch
+                        : await _flow.Group.AcquireReceiveAsync(_prefetch, stoppingToken).ConfigureAwait(false);
+
+                    bool canWrite;
+                    try
+                    {
+                        canWrite = await writer.WaitToWriteAsync(stoppingToken).ConfigureAwait(false);
+                    }
+                    catch
+                    {
+                        _flow?.Group.ReceiveFailed(requested);
+                        throw;
+                    }
+
                     if (!canWrite)
                     {
+                        _flow?.Group.ReceiveFailed(requested);
                         break;
                     }
                 }
 
                 IList<Message> messages;
                 long receiveStarted = _timeProvider.GetTimestamp();
-                using (_monitor.MeasureReceive(_timeProvider, _sqsQueueReader.QueueName, _sqsQueueReader.RegionSystemName))
+                try
                 {
-                    messages = await GetMessagesAsync(_prefetch, stoppingToken).ConfigureAwait(false);
+                    using (_monitor.MeasureReceive(_timeProvider, _sqsQueueReader.QueueName, _sqsQueueReader.RegionSystemName))
+                    {
+                        messages = await GetMessagesAsync(requested, stoppingToken).ConfigureAwait(false);
+                    }
+                }
+                catch
+                {
+                    _flow?.Group.ReceiveFailed(requested);
+                    throw;
                 }
 
                 JustSayingDiagnostics.ClientOperationDuration.Record(
@@ -119,15 +149,16 @@ internal class MessageReceiveBuffer : IMessageReceiveBuffer
                     _logger.LogTrace("Downloaded {MessageCount} messages from queue {QueueName}.", messages?.Count ?? 0, _sqsQueueReader.QueueName);
                 }
 
-                if (messages is null)
+                var contexts = new List<QueueMessageContext>(messages?.Count ?? 0);
+                foreach (Message message in messages ?? [])
                 {
-                    continue;
+                    contexts.Add(_sqsQueueReader.ToMessageContext(message));
                 }
 
-                foreach (Message message in messages)
-                {
-                    IQueueMessageContext messageContext = _sqsQueueReader.ToMessageContext(message);
+                _flow?.Group.Received(_flow, requested, contexts);
 
+                foreach (var messageContext in contexts)
+                {
                     await writer.WriteAsync(messageContext, stoppingToken).ConfigureAwait(false);
                 }
             }
