@@ -599,6 +599,19 @@ s.ForQueue("orders", q => q
 
 A queue is recognised however it's given: by name, or by a URL or ARN of a queue with that name in the same region (a URL that doesn't say its region, such as a local emulator's, is taken to be in the bus region). Subscribing one queue to several topics with the *same* message type is still allowed; registering the same subscription twice (for example `ForTopic<A>()` twice) now fails, as it could handle each message twice.
 
+## Subscription groups size their own buffers and renew visibility
+
+A subscription group used to hold up to `MultiplexerCapacity` (100) plus `BufferSize` (10) per queue messages ahead of its handlers. Under a backlog with slow handlers, those messages could wait out their visibility timeout in memory: SQS delivered them again, so they were handled twice, their deletes silently did nothing, and they moved towards the error queue even though they had been handled.
+
+In v9 a group receives only as many messages as its handlers can start on soon, sized from how long handlers take, and it renews the visibility of the messages it holds while they wait and while they are handled.
+
+* **`WithBufferSize`, `WithMultiplexerCapacity`, `WithDefaultBufferSize` and `WithDefaultMultiplexerCapacity` are obsolete** and have no effect. Remove them.
+* **Visibility renewal is on by default.** A handler that runs longer than the queue's visibility timeout keeps its message, up to `WithMaxVisibilityRenewal` (15 minutes by default) from when it was received. Turn it off with `WithVisibilityRenewal(false)` or `WithDefaultVisibilityRenewal(false)`. Renewal only applies to queues subscribed to by name; JustSaying doesn't know the visibility timeout of a queue given by URL or ARN.
+* **Receive calls may ask for fewer than `Prefetch` messages** when the group is nearly full.
+* **When a group stops,** messages it received but hadn't started handling are made visible again at once, rather than when their lease runs out.
+* **`ISqsQueue` has a new member, `ChangeMessageVisibilityBatchAsync`.** Implementations outside JustSaying need to add it.
+* New metrics show how long messages wait and whether any leases were lost. See [OpenTelemetry](https://justeattakeaway.github.io/JustSaying/messaging-configuration/opentelemetry#subscription-group-metrics).
+
 ## Describing a custom serializer's format
 
 A custom `IMessageBodySerializer<T>` can also describe the format it writes to tooling such as AsyncAPI generation (`JustSaying.AsyncApi`) by implementing **`IMessageBodyFormat`** (its content type), or **`ISystemTextJsonMessageBodySerializer`** when it serializes with System.Text.Json, so that payload schemas can be derived from its options. A serializer that wraps another can implement the same interface and forward it. Serializers that implement neither are documented without a payload schema.

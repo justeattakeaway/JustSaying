@@ -61,3 +61,8 @@ Messages no longer have to derive from `Message`, so the framework's own callbac
 ### 9. Publish retries skip failures that can't succeed
 
 Serialization failures, and cancellation of the caller's token, fail on the first attempt instead of being retried.
+
+### 10. Subscription groups size their own buffers and renew visibility
+
+`WithBufferSize` and `WithMultiplexerCapacity` are obsolete and do nothing: a group now [receives only what its handlers can start on soon](/subscriptions/subscriptiongroups/configuration#how-many-messages-a-group-holds), so messages no longer wait out their visibility timeout in memory and get handled twice. JustSaying also renews the visibility of messages it holds, for up to 15 minutes, so long-running handlers keep their message. Use `WithVisibilityRenewal(false)` to turn renewal off, or `WithMaxVisibilityRenewal` to change the limit.
+
