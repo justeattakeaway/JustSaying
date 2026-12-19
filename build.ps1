@@ -35,7 +35,8 @@ $testProjects = @(
     (Join-Path $solutionPath "tests" "JustSaying.CloudEvents.Tests" "JustSaying.CloudEvents.Tests.csproj"),
     (Join-Path $solutionPath "tests" "JustSaying.AsyncApi.Tests" "JustSaying.AsyncApi.Tests.csproj"),
     (Join-Path $solutionPath "tests" "JustSaying.Extensions.DependencyInjection.StructureMap.Tests" "JustSaying.Extensions.DependencyInjection.StructureMap.Tests.csproj"),
-    (Join-Path $solutionPath "tests" "JustSaying.Extensions.OpenTelemetry.Tests" "JustSaying.Extensions.OpenTelemetry.Tests.csproj")
+    (Join-Path $solutionPath "tests" "JustSaying.Extensions.OpenTelemetry.Tests" "JustSaying.Extensions.OpenTelemetry.Tests.csproj"),
+    (Join-Path $solutionPath "tests" "JustSaying.Simulation.Tests" "JustSaying.Simulation.Tests.csproj")
 )
 
 if ($EnableIntegrationTests -eq $true) {
