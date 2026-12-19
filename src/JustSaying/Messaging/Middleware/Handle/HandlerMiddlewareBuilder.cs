@@ -34,14 +34,17 @@ public sealed class HandlerMiddlewareBuilder(IHandlerResolver handlerResolver, I
         IHandlerResolver handlerResolver,
         IServiceResolver serviceResolver,
         Type messageType,
-        IMessageMetadataProvider messageMetadataProvider)
+        IMessageMetadataProvider messageMetadataProvider,
+        TimeProvider timeProvider = null)
         : this(handlerResolver, serviceResolver)
     {
         MessageType = messageType;
         _messageMetadataProvider = messageMetadataProvider;
+        _timeProvider = timeProvider;
     }
 
     private readonly IMessageMetadataProvider _messageMetadataProvider;
+    private readonly TimeProvider _timeProvider;
 
     /// <summary>
     /// Gets the type of message the pipeline handles, when it is built for a subscription.
@@ -176,6 +179,22 @@ Please check the documentation for your container for more details.");
             foreach (var loggingMiddleware in middlewares.OfType<LoggingMiddleware>())
             {
                 loggingMiddleware.MetadataProvider = _messageMetadataProvider;
+            }
+        }
+
+        if (_timeProvider != null)
+        {
+            foreach (var middleware in middlewares)
+            {
+                switch (middleware)
+                {
+                    case LoggingMiddleware logging:
+                        logging.TimeProvider = _timeProvider;
+                        break;
+                    case StopwatchMiddleware stopwatch:
+                        stopwatch.TimeProvider = _timeProvider;
+                        break;
+                }
             }
         }
 

@@ -66,6 +66,12 @@ public sealed class JustSayingBus : IMessagingBus, IMessagePublisher, IMessageBa
 
     public Task Completion { get; private set; }
 
+    /// <summary>
+    /// Gets or sets the clock for every wait, timeout and duration in this bus and the subscription
+    /// groups, receive buffers and middleware it builds. Tests set a fake one to control time.
+    /// </summary>
+    internal TimeProvider TimeProvider { get; set; } = TimeProvider.System;
+
     internal JustSayingBus(
         IMessagingConfig config,
         IMessageBodySerializationFactory serializationFactory,
@@ -281,7 +287,10 @@ public sealed class JustSayingBus : IMessagingBus, IMessagePublisher, IMessageBa
             dispatcher,
             _messageReceivePauseSignal,
             _monitor,
-            _loggerFactory);
+            _loggerFactory)
+        {
+            TimeProvider = TimeProvider,
+        };
 
         SubscriptionGroups =
             subscriptionGroupFactory.Create(_defaultSubscriptionGroupSettings,
@@ -416,7 +425,7 @@ public sealed class JustSayingBus : IMessagingBus, IMessagePublisher, IMessageBa
 
         var isFirstAttempt = attemptCount == 1;
         Activity activity = null;
-        Stopwatch publishWatch = null;
+        long publishStarted = 0;
         var messageType = message.GetType();
 
         if (isFirstAttempt)
@@ -433,12 +442,12 @@ public sealed class JustSayingBus : IMessagingBus, IMessagePublisher, IMessageBa
                 activity.SetTag("messaging.message.type", messageType.ToReadableFullName());
             }
 
-            publishWatch = Stopwatch.StartNew();
+            publishStarted = TimeProvider.GetTimestamp();
         }
 
         try
         {
-            using (_monitor.MeasurePublish())
+            using (_monitor.MeasurePublish(TimeProvider))
             {
                 await publisher.PublishAsync(message, metadata, cancellationToken)
                     .ConfigureAwait(false);
@@ -485,7 +494,7 @@ public sealed class JustSayingBus : IMessagingBus, IMessagePublisher, IMessageBa
 
             var delayForAttempt =
                 TimeSpan.FromMilliseconds(Config.PublishFailureBackoff.TotalMilliseconds * attemptCount);
-            await Task.Delay(delayForAttempt, cancellationToken).ConfigureAwait(false);
+            await TimeProvider.DelayAsync(delayForAttempt, cancellationToken).ConfigureAwait(false);
 
             await PublishAsync(publisher, message, metadata, attemptCount, cancellationToken)
                 .ConfigureAwait(false);
@@ -494,9 +503,8 @@ public sealed class JustSayingBus : IMessagingBus, IMessagePublisher, IMessageBa
         {
             if (isFirstAttempt)
             {
-                publishWatch.Stop();
                 JustSayingDiagnostics.ClientOperationDuration.Record(
-                    publishWatch.Elapsed.TotalSeconds,
+                    TimeProvider.GetElapsedTime(publishStarted).TotalSeconds,
                     new KeyValuePair<string, object>("messaging.operation.type", "send"));
                 activity?.Dispose();
             }
@@ -642,7 +650,7 @@ public sealed class JustSayingBus : IMessagingBus, IMessagePublisher, IMessageBa
 
         var isFirstAttempt = attemptCount == 1;
         Activity activity = null;
-        Stopwatch publishWatch = null;
+        long publishStarted = 0;
 
         if (isFirstAttempt)
         {
@@ -658,7 +666,7 @@ public sealed class JustSayingBus : IMessagingBus, IMessagePublisher, IMessageBa
                 activity.SetTag("messaging.batch.message_count", messages.Count);
             }
 
-            publishWatch = Stopwatch.StartNew();
+            publishStarted = TimeProvider.GetTimestamp();
         }
 
         try
@@ -667,7 +675,7 @@ public sealed class JustSayingBus : IMessagingBus, IMessagePublisher, IMessageBa
             {
                 try
                 {
-                    using (_monitor.MeasurePublish())
+                    using (_monitor.MeasurePublish(TimeProvider))
                     {
                         await publisher.PublishBatchAsync(chunk, metadata, cancellationToken).ConfigureAwait(false);
                     }
@@ -712,7 +720,7 @@ public sealed class JustSayingBus : IMessagingBus, IMessagePublisher, IMessageBa
                         PublishBatchConfiguration.PublishFailureReAttempts);
 
                     var delayForAttempt = TimeSpan.FromMilliseconds(PublishBatchConfiguration.PublishFailureBackoff.TotalMilliseconds * attemptCount);
-                    await Task.Delay(delayForAttempt, cancellationToken).ConfigureAwait(false);
+                    await TimeProvider.DelayAsync(delayForAttempt, cancellationToken).ConfigureAwait(false);
 
                     await PublishAsync(publisher, messages, metadata, attemptCount, messageType, cancellationToken).ConfigureAwait(false);
                 }
@@ -723,9 +731,8 @@ public sealed class JustSayingBus : IMessagingBus, IMessagePublisher, IMessageBa
         {
             if (isFirstAttempt)
             {
-                publishWatch.Stop();
                 JustSayingDiagnostics.ClientOperationDuration.Record(
-                    publishWatch.Elapsed.TotalSeconds,
+                    TimeProvider.GetElapsedTime(publishStarted).TotalSeconds,
                     new KeyValuePair<string, object>("messaging.operation.type", "send"));
                 activity?.Dispose();
             }

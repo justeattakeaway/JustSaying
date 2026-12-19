@@ -1,20 +1,21 @@
-using System.Diagnostics;
 using Microsoft.Extensions.Logging;
 
 namespace JustSaying.Messaging.Monitoring;
 
+/// <summary>
+/// Logs how long a block took. This only feeds a log line, so it reads the system clock rather than a
+/// configured <see cref="TimeProvider"/>.
+/// </summary>
 internal sealed class LogOperation(ILogger logger, LogLevel logLevel, string message, params object[] args) : IDisposable
 {
     private readonly string _message = message;
     private readonly object[] _args = args;
-    private readonly Stopwatch _watch = Stopwatch.StartNew();
+    private readonly long _started = TimeProvider.System.GetTimestamp();
 
     public void Dispose()
     {
-        _watch.Stop();
-
         var message = $"{_message} finished in {0:0}ms";
-        var args = _args.Concat([_watch.Elapsed.TotalMilliseconds]).ToArray();
+        var args = _args.Concat([TimeProvider.System.GetElapsedTime(_started).TotalMilliseconds]).ToArray();
 
 #pragma warning disable CA2254
         switch (logLevel)

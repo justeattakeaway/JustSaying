@@ -19,6 +19,16 @@ public class SqsQueueByName(
 {
     internal ErrorQueue ErrorQueue { get; } = new ErrorQueue(region, queueName, client, loggerFactory);
 
+    internal override TimeProvider TimeProvider
+    {
+        get => base.TimeProvider;
+        set
+        {
+            base.TimeProvider = value;
+            ErrorQueue.TimeProvider = value;
+        }
+    }
+
     public override async Task<bool> CreateAsync(SqsBasicConfiguration queueConfig, int attempt = 0, CancellationToken cancellationToken = default)
     {
         if (NeedErrorQueue(queueConfig))

@@ -296,7 +296,10 @@ public sealed class QueuePublicationBuilder<T> : IPublicationBuilder<T> where T 
             writeConfiguration.QueueName,
             sqsClient,
             writeConfiguration.RetryCountBeforeSendingToErrorQueue,
-            loggerFactory);
+            loggerFactory)
+        {
+            TimeProvider = bus.TimeProvider,
+        };
 #pragma warning restore 618
 
         var tags = _destination.Infrastructure?.Tags;

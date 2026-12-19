@@ -48,6 +48,11 @@ public abstract class SqsQueueByNameBase : ISqsQueue
     internal TimeSpan DeliveryDelay { get; private set; }
     internal ServerSideEncryption ServerSideEncryption { get; private protected set; }
     internal string Policy { get; private set; }
+
+    /// <summary>
+    /// Gets or sets the clock used to wait between attempts to create the queue.
+    /// </summary>
+    internal virtual TimeProvider TimeProvider { get; set; } = TimeProvider.System;
     protected ILogger Logger { get; }
 
     public virtual async Task<bool> ExistsAsync(CancellationToken cancellationToken)
@@ -126,7 +131,7 @@ public abstract class SqsQueueByNameBase : ISqsQueue
                     attempt + 1,
                     maxAttempts);
 
-                await Task.Delay(CreateRetryDelay, cancellationToken).ConfigureAwait(false);
+                await TimeProvider.DelayAsync(CreateRetryDelay, cancellationToken).ConfigureAwait(false);
                 _ = await CreateAsync(queueConfig, attempt + 1).ConfigureAwait(false);
             }
             else

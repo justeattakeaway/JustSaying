@@ -8,6 +8,11 @@ namespace JustSaying.AwsTools.QueueCreation;
 
 public class AmazonQueueCreator(IAwsClientFactoryProxy awsClientFactory, ILoggerFactory loggerFactory) : IVerifyAmazonQueues, ISubscribeQueuesToTopics
 {
+    /// <summary>
+    /// Gets or sets the clock the queues this creates use to wait between creation attempts.
+    /// </summary>
+    internal TimeProvider TimeProvider { get; set; } = TimeProvider.System;
+
     public QueueWithAsyncStartup EnsureTopicExistsWithQueueSubscribed(
         string region,
         SqsReadConfiguration queueConfig)
@@ -99,7 +104,10 @@ public class AmazonQueueCreator(IAwsClientFactoryProxy awsClientFactory, ILogger
             queueConfig.QueueName,
             sqsClient,
             queueConfig.RetryCountBeforeSendingToErrorQueue,
-            loggerFactory);
+            loggerFactory)
+        {
+            TimeProvider = TimeProvider,
+        };
 #pragma warning restore 618
 
         var startupTask = new Func<CancellationToken, Task>(ct => queue.EnsureQueueAndErrorQueueExistAndAllAttributesAreUpdatedAsync(

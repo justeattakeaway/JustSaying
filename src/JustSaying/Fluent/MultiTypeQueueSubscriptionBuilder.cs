@@ -710,7 +710,7 @@ public sealed class MultiTypeQueueSubscriptionBuilder : ISubscriptionBuilder<obj
             var proposedHandler = handlerResolver.ResolveHandler<TMessage>(resolutionContext)
                 ?? throw new HandlerNotRegisteredWithContainerException($"There is no handler for '{typeof(TMessage).ToReadableFullName()}' messages.");
 
-            var middleware = new HandlerMiddlewareBuilder(handlerResolver, serviceResolver, typeof(TMessage), bus.MessageMetadataProvider)
+            var middleware = new HandlerMiddlewareBuilder(handlerResolver, serviceResolver, typeof(TMessage), bus.MessageMetadataProvider, bus.TimeProvider)
                 .Configure(middlewareConfiguration ?? (b => b.UseDefaults<TMessage>(proposedHandler.GetType())))
                 .Build();
 
