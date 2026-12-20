@@ -586,7 +586,7 @@ public sealed class JustSayingBus : IMessagingBus, IMessagePublisher, IMessageBa
             await middleware.RunAsync(context, async ct =>
             {
                 var publisher = _batchPublishersByType[messageType];
-                await PublishAsync(publisher, group, (PublishBatchMetadata)context.Metadata, 0, messageType, ct)
+                await PublishAsync(publisher, group, (PublishBatchMetadata)context.Metadata, messageType, ct)
                     .ConfigureAwait(false);
                 return true;
             }, cancellationToken).ConfigureAwait(false);
@@ -594,12 +594,12 @@ public sealed class JustSayingBus : IMessagingBus, IMessagePublisher, IMessageBa
         }
 
         var batchPublisher = _batchPublishersByType[messageType];
-        await PublishAsync(batchPublisher, group, metadata, 0, messageType, cancellationToken).ConfigureAwait(false);
+        await PublishAsync(batchPublisher, group, metadata, messageType, cancellationToken).ConfigureAwait(false);
     }
 
     private Type GetBatchPublicationTypeForMessage(Type messageType)
     {
-        if (_publishersByType.Count == 0)
+        if (_batchPublishersByType.Count == 0)
         {
             const string errorMessage = "Error publishing message batch, no publishers registered. Has the bus been started?";
             _log.LogError(errorMessage);
@@ -629,103 +629,105 @@ public sealed class JustSayingBus : IMessagingBus, IMessagePublisher, IMessageBa
         IMessageBatchPublisher publisher,
         List<TMessage> messages,
         PublishBatchMetadata metadata,
-        int attemptCount,
         Type messageType,
         CancellationToken cancellationToken) where TMessage : class
     {
         var batchSize = metadata?.BatchSize ?? 10;
         batchSize = Math.Min(batchSize, 10);
-        attemptCount++;
 
-        var isFirstAttempt = attemptCount == 1;
-        Activity activity = null;
-        Stopwatch publishWatch = null;
+        using var activity = JustSayingDiagnostics.ActivitySource.StartActivity(
+            $"{messageType.Name} publish",
+            ActivityKind.Producer);
 
-        if (isFirstAttempt)
+        if (activity is not null)
         {
-            activity = JustSayingDiagnostics.ActivitySource.StartActivity(
-                $"{messageType.Name} publish",
-                ActivityKind.Producer);
-
-            if (activity is not null)
-            {
-                activity.SetTag("messaging.operation.name", "publish");
-                activity.SetTag("messaging.operation.type", "send");
-                activity.SetTag("messaging.message.type", messageType.FullName);
-                activity.SetTag("messaging.batch.message_count", messages.Count);
-            }
-
-            publishWatch = Stopwatch.StartNew();
+            activity.SetTag("messaging.operation.name", "publish");
+            activity.SetTag("messaging.operation.type", "send");
+            activity.SetTag("messaging.message.type", messageType.FullName);
+            activity.SetTag("messaging.batch.message_count", messages.Count);
         }
+
+        var publishWatch = Stopwatch.StartNew();
 
         try
         {
             foreach (var chunk in messages.Chunk(batchSize))
             {
-                try
-                {
-                    using (_monitor.MeasurePublish())
-                    {
-                        await publisher.PublishBatchAsync(chunk, metadata, cancellationToken).ConfigureAwait(false);
-                    }
-
-                    JustSayingDiagnostics.ClientSentMessages.Add(chunk.Length);
-                }
-                catch (Exception ex)
-                {
-                    if (attemptCount >= PublishBatchConfiguration.PublishFailureReAttempts || !IsRetryablePublishFailure(ex, cancellationToken))
-                    {
-                        _monitor.IssuePublishingMessage();
-
-                        if (activity is not null)
-                        {
-                            activity.SetStatus(ActivityStatusCode.Error, ex.Message);
-                            activity.AddEvent(new ActivityEvent("exception",
-                                tags: new ActivityTagsCollection
-                                {
-                                    { "exception.type", ex.GetType().FullName },
-                                    { "exception.message", ex.Message },
-                                    { "exception.stacktrace", ex.ToString() },
-                                }));
-                        }
-
-                        JustSayingDiagnostics.ClientSentMessages.Add(chunk.Length,
-                            new KeyValuePair<string, object>("error.type", ex.GetType().FullName));
-
-                        _log.LogError(
-                            ex,
-                            "Failed to publish a message batch of type '{MessageType}'. Halting after attempt number {PublishAttemptCount}.",
-                            messageType.ToReadableFullName(),
-                            attemptCount);
-
-                        throw;
-                    }
-
-                    _log.LogWarning(
-                        ex,
-                        "Failed to publish a message batch of type '{MessageType}'. Retrying after attempt number {PublishAttemptCount} of {PublishFailureReattempts}.",
-                        messageType.ToReadableFullName(),
-                        attemptCount,
-                        PublishBatchConfiguration.PublishFailureReAttempts);
-
-                    var delayForAttempt = TimeSpan.FromMilliseconds(Config.PublishFailureBackoff.TotalMilliseconds * attemptCount);
-                    await Task.Delay(delayForAttempt, cancellationToken).ConfigureAwait(false);
-
-                    await PublishAsync(publisher, messages, metadata, attemptCount, messageType, cancellationToken).ConfigureAwait(false);
-                }
+                await PublishChunkAsync(publisher, chunk, metadata, messageType, activity, cancellationToken)
+                    .ConfigureAwait(false);
             }
-
         }
         finally
         {
-            if (isFirstAttempt)
+            publishWatch.Stop();
+            JustSayingDiagnostics.ClientOperationDuration.Record(
+                publishWatch.Elapsed.TotalSeconds,
+                new KeyValuePair<string, object>("messaging.operation.type", "send"));
+        }
+    }
+
+    private async Task PublishChunkAsync<TMessage>(
+        IMessageBatchPublisher publisher,
+        TMessage[] chunk,
+        PublishBatchMetadata metadata,
+        Type messageType,
+        Activity activity,
+        CancellationToken cancellationToken) where TMessage : class
+    {
+        // Each chunk is retried on its own, so a transient failure of one chunk
+        // does not cause chunks that were already published to be published again.
+        for (int attemptCount = 1; ; attemptCount++)
+        {
+            try
             {
-                publishWatch.Stop();
-                JustSayingDiagnostics.ClientOperationDuration.Record(
-                    publishWatch.Elapsed.TotalSeconds,
-                    new KeyValuePair<string, object>("messaging.operation.type", "send"));
-                activity?.Dispose();
+                using (_monitor.MeasurePublish())
+                {
+                    await publisher.PublishBatchAsync(chunk, metadata, cancellationToken).ConfigureAwait(false);
+                }
+
+                JustSayingDiagnostics.ClientSentMessages.Add(chunk.Length);
+                return;
             }
+            catch (Exception ex)
+            {
+                if (attemptCount >= PublishBatchConfiguration.PublishFailureReAttempts || !IsRetryablePublishFailure(ex, cancellationToken))
+                {
+                    _monitor.IssuePublishingMessage();
+
+                    if (activity is not null)
+                    {
+                        activity.SetStatus(ActivityStatusCode.Error, ex.Message);
+                        activity.AddEvent(new ActivityEvent("exception",
+                            tags: new ActivityTagsCollection
+                            {
+                                { "exception.type", ex.GetType().FullName },
+                                { "exception.message", ex.Message },
+                                { "exception.stacktrace", ex.ToString() },
+                            }));
+                    }
+
+                    JustSayingDiagnostics.ClientSentMessages.Add(chunk.Length,
+                        new KeyValuePair<string, object>("error.type", ex.GetType().FullName));
+
+                    _log.LogError(
+                        ex,
+                        "Failed to publish a message batch of type '{MessageType}'. Halting after attempt number {PublishAttemptCount}.",
+                        messageType.ToReadableFullName(),
+                        attemptCount);
+
+                    throw;
+                }
+
+                _log.LogWarning(
+                    ex,
+                    "Failed to publish a message batch of type '{MessageType}'. Retrying after attempt number {PublishAttemptCount} of {PublishFailureReattempts}.",
+                    messageType.ToReadableFullName(),
+                    attemptCount,
+                    PublishBatchConfiguration.PublishFailureReAttempts);
+            }
+
+            var delayForAttempt = TimeSpan.FromMilliseconds(PublishBatchConfiguration.PublishFailureBackoff.TotalMilliseconds * attemptCount);
+            await Task.Delay(delayForAttempt, cancellationToken).ConfigureAwait(false);
         }
     }
 

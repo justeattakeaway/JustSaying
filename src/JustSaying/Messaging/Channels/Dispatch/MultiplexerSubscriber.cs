@@ -46,11 +46,12 @@ internal class MultiplexerSubscriber(
             }
             catch (Exception ex)
             {
-                // One bad message must never stop this subscriber: the message is left on the queue
-                // for its visibility timeout and redrive policy, and we carry on with the next one.
+                // An exception escaping the middleware chain (for example a transient failure to delete
+                // the message from SQS) must not stop this subscriber, otherwise it never dispatches
+                // another message. The message was not deleted, so it will become visible again.
                 logger.LogError(
                     ex,
-                    "Subscriber {SubscriberId} failed to dispatch message with Id '{MessageId}' from queue '{QueueName}'. The message has been left on the queue.",
+                    "Subscriber {SubscriberId} failed to dispatch message with Id '{MessageId}' from queue '{QueueName}'.",
                     subscriberId,
                     messageContext.Message?.MessageId,
                     messageContext.QueueName);
