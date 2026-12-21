@@ -144,8 +144,9 @@ These show how many messages each subscription group holds, and whether they wai
 | `justsaying.message.receive_count` | Histogram | `{delivery}` | The message's SQS `ApproximateReceiveCount` as a handler starts. Values above 1 are redeliveries. |
 | `justsaying.message.lease.lost` | Counter | `{message}` | Messages whose visibility ran out, or which SQS refused to renew, while JustSaying held them. `justsaying.lease.stage` says whether the message was `buffered` or `handling`. |
 | `justsaying.visibility.renewals` | Counter | `{message}` | Visibility renewals, with `justsaying.renewal.outcome` of `renewed`, `lost` or `failed`. |
+| `justsaying.visibility.renewal.margin` | Histogram | `s` | How long a message's lease still had to run when SQS confirmed its renewal. Renewal starts with a third of the visibility timeout left, so this normally sits close to that; near or below zero, renewals are running late. |
 
-A healthy group has `justsaying.message.lease.lost` at zero and `justsaying.message.lease.used` well below 1. JustSaying also logs a warning, at most once a minute per group, when a message on a queue it doesn't renew waits for more than half its visibility timeout.
+A healthy group has `justsaying.message.lease.lost` at zero, `justsaying.message.lease.used` well below 1, and `justsaying.visibility.renewal.margin` well above zero. JustSaying also logs a warning, at most once a minute per group, when a message on a queue it doesn't renew waits for more than half its visibility timeout, and when a renewal is confirmed with less than one renewal check interval of its lease left.
 
 ### Example: Viewing Metrics in Grafana
 

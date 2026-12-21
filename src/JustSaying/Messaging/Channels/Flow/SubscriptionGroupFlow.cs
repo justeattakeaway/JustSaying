@@ -73,6 +73,8 @@ internal sealed class SubscriptionGroupFlow
     private readonly TimeProvider _timeProvider;
     private readonly ILogger _logger;
     private int _renewing;
+    private Task _renewalPass = Task.CompletedTask;
+    private long _lastLateRenewalWarning = long.MinValue;
     private long _lastWarning = long.MinValue;
 
     public SubscriptionGroupFlow(
@@ -251,6 +253,11 @@ internal sealed class SubscriptionGroupFlow
         finally
         {
             timer?.Dispose();
+
+            // Let a renewal already sent finish (cancelled, it should be quick), so it can't extend a
+            // lease after the message has been released below.
+            await Task.WhenAny(Volatile.Read(ref _renewalPass), _timeProvider.DelayAsync(ReleaseTimeout)).ConfigureAwait(false);
+
             Running.TryRemove(this, out _);
             await ReleaseBufferedAsync().ConfigureAwait(false);
         }
@@ -288,10 +295,13 @@ internal sealed class SubscriptionGroupFlow
     internal async Task RenewDueAsync(CancellationToken cancellationToken)
     {
         // One renewal pass at a time; a tick that lands while one is running is skipped.
-        if (Interlocked.CompareExchange(ref _renewing, 1, 0) != 0)
+        if (cancellationToken.IsCancellationRequested || Interlocked.CompareExchange(ref _renewing, 1, 0) != 0)
         {
             return;
         }
+
+        var pass = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Volatile.Write(ref _renewalPass, pass.Task);
 
         try
         {
@@ -319,6 +329,7 @@ internal sealed class SubscriptionGroupFlow
         finally
         {
             Volatile.Write(ref _renewing, 0);
+            pass.TrySetResult(true);
         }
     }
 
@@ -373,13 +384,31 @@ internal sealed class SubscriptionGroupFlow
 
         long requestedAt = _timeProvider.GetTimestamp();
         var response = await queue.Queue.ChangeMessageVisibilityBatchAsync(queue.Queue.Uri.AbsoluteUri, entries, cancellationToken).ConfigureAwait(false);
+        long confirmedAt = _timeProvider.GetTimestamp();
         long visibleUntil = requestedAt + MessageLease.ToTimestamp(visibilityTimeout, _timeProvider);
+        TimeSpan? tightest = null;
 
         foreach (var success in response?.Successful ?? [])
         {
             var lease = leases[int.Parse(success.Id, System.Globalization.CultureInfo.InvariantCulture)];
+
+            // How long the old lease still had to run when SQS confirmed the new one. A lease released
+            // while the renewal was in flight no longer has an end to measure against.
+            long oldVisibleUntil = lease.VisibleUntil;
+            if (oldVisibleUntil != long.MaxValue)
+            {
+                var margin = _timeProvider.GetElapsedTime(confirmedAt, oldVisibleUntil);
+                JustSayingDiagnostics.VisibilityRenewalMargin.Record(margin.TotalSeconds, queue.Tags);
+                tightest = tightest is { } t && t < margin ? t : margin;
+            }
+
             lease.Renewed(visibleUntil);
             JustSayingDiagnostics.VisibilityRenewals.Add(1, WithOutcome(queue.Tags, "renewed"));
+        }
+
+        if (tightest is { } tight && tight < (RenewalInterval() ?? TimeSpan.Zero))
+        {
+            WarnLateRenewal(queue, tight);
         }
 
         foreach (var failure in response?.Failed ?? [])
@@ -473,6 +502,29 @@ internal sealed class SubscriptionGroupFlow
         _leases.TryRemove(lease, out _);
         Credits?.Complete(handlerTime);
         return true;
+    }
+
+    private void WarnLateRenewal(QueueFlow queue, TimeSpan margin)
+    {
+        long now = _timeProvider.GetTimestamp();
+        long last = Volatile.Read(ref _lastLateRenewalWarning);
+        if (last != long.MinValue && _timeProvider.GetElapsedTime(last, now) < WarningInterval)
+        {
+            return;
+        }
+
+        if (Interlocked.CompareExchange(ref _lastLateRenewalWarning, now, last) != last)
+        {
+            return;
+        }
+
+        _logger.LogWarning(
+            "Renewed the visibility of a message on queue '{QueueName}' in subscription group '{SubscriptionGroup}' with only {MarginSeconds:0.0}s of its lease left. " +
+            "Renewals are running late, so SQS may deliver messages again while they are still being handled. " +
+            "This usually means the thread pool is starved, for example by handlers that block on asynchronous work; consider raising ThreadPool.SetMinThreads, or raising the queue's visibility timeout.",
+            queue.Queue.QueueName,
+            Name,
+            margin.TotalSeconds);
     }
 
     private void WarnLeaseUsed(MessageLease lease, TimeSpan wait, TimeSpan visibilityTimeout)

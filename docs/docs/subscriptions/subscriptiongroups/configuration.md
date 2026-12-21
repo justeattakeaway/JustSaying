@@ -68,6 +68,8 @@ Whether JustSaying keeps extending the [visibility timeout](https://docs.aws.ama
 
 JustSaying renews a message's visibility when a third of its visibility timeout remains, setting it to the queue's visibility timeout again. It stops when the message is deleted, when middleware such as back-off sets its visibility, or when the handler finishes. Renewal needs to know the queue's visibility timeout, so it applies to queues JustSaying subscribes to by name. Queues given by URL or ARN are not renewed.
 
+Renewal runs on the .NET thread pool, like the rest of JustSaying. If handlers block threads, for example by waiting synchronously on asynchronous work, a starved pool can delay renewals until leases run out and SQS delivers the messages again. JustSaying warns when renewals run late, and the `justsaying.visibility.renewal.margin` metric shows how close they come. Prefer handlers that don't block; if some must, raise the pool's minimum with `ThreadPool.SetMinThreads`, or give the queue a longer visibility timeout.
+
 #### `WithMaxVisibilityRenewal`
 
 How long JustSaying may keep renewing a message's visibility, counted from when it was received, so a handler that never finishes can't hold a message for ever. Once another full visibility timeout would pass this limit, renewal stops and SQS makes the message visible again when its current lease runs out. Defaults to 15 minutes; at most 12 hours, the SQS limit.

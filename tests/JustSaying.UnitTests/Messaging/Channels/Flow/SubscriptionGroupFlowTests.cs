@@ -3,7 +3,11 @@ using JustSaying.AwsTools.MessageHandling;
 using JustSaying.Messaging.Channels.Context;
 using JustSaying.Messaging.Channels.Flow;
 using JustSaying.UnitTests.Messaging.Channels.SubscriptionGroupTests;
+using JustSaying.Messaging.Monitoring;
+using Microsoft.Extensions.Diagnostics.Metrics.Testing;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging.Testing;
 using Microsoft.Extensions.Time.Testing;
 
 namespace JustSaying.UnitTests.Messaging.Channels.Flow;
@@ -225,17 +229,85 @@ public class SubscriptionGroupFlowTests
         flow.TryStartHandling(buffered).ShouldBeFalse();
     }
 
+    [Test]
+    public async Task Stopping_Waits_For_A_Renewal_In_Flight_Before_Releasing()
+    {
+        var renewal = new TaskCompletionSource<ChangeMessageVisibilityBatchResponse>();
+        var respond = _queue.ChangeMessageVisibilityBatchResponder;
+        _queue.ChangeMessageVisibilityBatchResponder = entries => entries[0].VisibilityTimeout == 0 ? respond(entries) : renewal.Task;
+
+        var (flow, queue) = CreateFlow();
+        var run = flow.RunAsync(_stop.Token);
+        Receive(flow, queue, "m1");
+        Advance(TimeSpan.FromSeconds(20));
+        _queue.ChangeMessageVisibilityBatchRequests.ShouldHaveSingleItem().VisibilityTimeoutInSeconds.ShouldBe(30);
+
+        await _stop.CancelAsync();
+
+        // Stopping resumes asynchronously: give it a moment to release, which it must not do while
+        // the renewal could still land afterwards and undo it.
+        await Task.WhenAny(run, Task.Delay(TimeSpan.FromMilliseconds(250)));
+        _queue.ChangeMessageVisibilityBatchRequests.Count.ShouldBe(1);
+        run.IsCompleted.ShouldBeFalse();
+
+        renewal.SetResult(new ChangeMessageVisibilityBatchResponse { Successful = [new() { Id = "0" }], Failed = [] });
+        await run.WaitAsync(TimeSpan.FromSeconds(10));
+
+        _queue.ChangeMessageVisibilityBatchRequests.Select(r => r.VisibilityTimeoutInSeconds).ShouldBe([30, 0]);
+    }
+
+    [Test]
+    public async Task A_Late_Renewal_Is_Measured_And_Warned_About()
+    {
+        TaskCompletionSource<ChangeMessageVisibilityBatchResponse> late = null;
+        var respond = _queue.ChangeMessageVisibilityBatchResponder;
+        _queue.ChangeMessageVisibilityBatchResponder = entries => late?.Task ?? respond(entries);
+
+        string group = $"late-{Guid.NewGuid():N}";
+        using var margins = new MetricCollector<double>(JustSayingDiagnostics.Meter, "justsaying.visibility.renewal.margin");
+        var logger = new FakeLogger();
+        var (flow, queue) = CreateFlow(name: group, logger: logger);
+        var run = flow.RunAsync(_stop.Token);
+        Receive(flow, queue, "m1");
+
+        // Renewed on time at 20s, with 10s of the lease left
+        Advance(TimeSpan.FromSeconds(20));
+        MarginsFor(margins, group).ShouldBe([10]);
+        logger.Collector.GetSnapshot().ShouldBeEmpty();
+
+        // The next is sent at 40s, but SQS only confirms it at 49s, a second before the lease ends
+        late = new();
+        Advance(TimeSpan.FromSeconds(20));
+        Advance(TimeSpan.FromSeconds(9));
+        late.SetResult(new ChangeMessageVisibilityBatchResponse { Successful = [new() { Id = "0" }], Failed = [] });
+
+        MarginsFor(margins, group).ShouldBe([10, 1]);
+        var warning = logger.Collector.GetSnapshot().ShouldHaveSingleItem();
+        warning.Level.ShouldBe(LogLevel.Warning);
+        warning.Message.ShouldContain("only 1.0s of its lease left");
+
+        late = null;
+        await StopAsync(run);
+    }
+
+    private static double[] MarginsFor(MetricCollector<double> collector, string group)
+        => [.. collector.GetMeasurementSnapshot()
+            .Where(m => Equals(m.Tags[JustSayingDiagnostics.SubscriptionGroupTag], group))
+            .Select(m => Math.Round(m.Value, 3))];
+
     private (SubscriptionGroupFlow Flow, QueueFlow Queue) CreateFlow(
         bool knownVisibilityTimeout = true,
         bool renew = true,
-        TimeSpan? maxRenewal = null)
+        TimeSpan? maxRenewal = null,
+        string name = "test-group",
+        ILogger logger = null)
     {
         var flow = new SubscriptionGroupFlow(
-            "test-group",
+            name,
             new ReceiveCreditController(concurrency: 1, prefetch: 10, TimeSpan.FromSeconds(7.5)),
             new VisibilityRenewalOptions(renew, maxRenewal ?? TimeSpan.FromMinutes(15)),
             _clock,
-            NullLogger.Instance);
+            logger ?? NullLogger.Instance);
 
         return (flow, flow.AddQueue(_queue, knownVisibilityTimeout ? VisibilityTimeout : null));
     }

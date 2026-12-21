@@ -80,6 +80,9 @@ public static class JustSayingDiagnostics
     internal static readonly Counter<long> VisibilityRenewals =
         Meter.CreateCounter<long>("justsaying.visibility.renewals", unit: "{message}", description: "Visibility timeout extensions made for messages that were still buffered or being handled.");
 
+    internal static readonly Histogram<double> VisibilityRenewalMargin =
+        Meter.CreateHistogram<double>("justsaying.visibility.renewal.margin", unit: "s", description: "How long a message's lease still had to run when SQS confirmed its renewal. Near or below zero, renewals are running late.");
+
     internal static readonly Histogram<long> ReceiveRequested =
         Meter.CreateHistogram<long>("justsaying.receive.requested", unit: "{message}", description: "Number of messages asked for in each receive.");
 }
