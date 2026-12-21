@@ -133,6 +133,49 @@ public class SubscriptionGroupFlowTests
     }
 
     [Test]
+    public async Task A_Buffered_Message_Whose_Lease_Was_Lost_Is_No_Longer_Counted_As_Buffered_Once_Skipped()
+    {
+        LoseEveryRenewal();
+
+        string group = $"lost-skipped-{Guid.NewGuid():N}";
+        using var buffered = new MetricCollector<long>(JustSayingDiagnostics.Meter, "justsaying.messages.buffered");
+        var (flow, queue) = CreateFlow(name: group);
+        var run = flow.RunAsync(_stop.Token);
+        var context = Receive(flow, queue, "m1");
+        SumFor(buffered, group).ShouldBe(1);
+
+        Advance(TimeSpan.FromSeconds(20));
+        flow.TryStartHandling(context).ShouldBeFalse();
+
+        SumFor(buffered, group).ShouldBe(0);
+        await StopAsync(run);
+        SumFor(buffered, group).ShouldBe(0);
+    }
+
+    [Test]
+    public async Task A_Buffered_Message_Whose_Lease_Was_Lost_Is_No_Longer_Counted_Or_Tracked_Once_Stopped()
+    {
+        LoseEveryRenewal();
+
+        string group = $"lost-stopped-{Guid.NewGuid():N}";
+        using var buffered = new MetricCollector<long>(JustSayingDiagnostics.Meter, "justsaying.messages.buffered");
+        var (flow, queue) = CreateFlow(name: group);
+        var run = flow.RunAsync(_stop.Token);
+        var context = Receive(flow, queue, "m1");
+
+        Advance(TimeSpan.FromSeconds(20));
+        await StopAsync(run);
+
+        SumFor(buffered, group).ShouldBe(0);
+        flow.Tracked.ShouldBe(0);
+
+        // SQS already took it back, so there's nothing to release
+        _queue.ChangeMessageVisibilityBatchRequests.Select(r => r.VisibilityTimeoutInSeconds).ShouldBe([30]);
+        flow.TryStartHandling(context).ShouldBeFalse();
+        SumFor(buffered, group).ShouldBe(0);
+    }
+
+    [Test]
     public async Task A_Renewal_That_Fails_For_Another_Reason_Is_Retried()
     {
         bool fail = true;
@@ -289,6 +332,18 @@ public class SubscriptionGroupFlowTests
         late = null;
         await StopAsync(run);
     }
+
+    private void LoseEveryRenewal()
+        => _queue.ChangeMessageVisibilityBatchResponder = entries => Task.FromResult(new ChangeMessageVisibilityBatchResponse
+        {
+            Successful = [],
+            Failed = [.. entries.Select(entry => new BatchResultErrorEntry { Id = entry.Id, Code = "ReceiptHandleIsInvalid", SenderFault = true })],
+        });
+
+    private static long SumFor(MetricCollector<long> collector, string group)
+        => collector.GetMeasurementSnapshot()
+            .Where(m => Equals(m.Tags[JustSayingDiagnostics.SubscriptionGroupTag], group))
+            .Sum(m => m.Value);
 
     private static double[] MarginsFor(MetricCollector<double> collector, string group)
         => [.. collector.GetMeasurementSnapshot()

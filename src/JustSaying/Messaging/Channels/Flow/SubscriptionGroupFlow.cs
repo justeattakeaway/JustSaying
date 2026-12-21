@@ -163,8 +163,13 @@ internal sealed class SubscriptionGroupFlow
 
         if (!lease.TryStartHandling(now))
         {
-            // Lost while buffered: already counted when it was lost.
-            Untrack(lease, handlerTime: null);
+            // Lost while buffered (already counted as lost when renewing it failed), or released when
+            // the group stopped. Only the first is still tracked, and still counted as buffered.
+            if (Untrack(lease, handlerTime: null))
+            {
+                JustSayingDiagnostics.MessagesBuffered.Add(-1, tags);
+            }
+
             return false;
         }
 
@@ -446,8 +451,21 @@ internal sealed class SubscriptionGroupFlow
     private async Task ReleaseBufferedAsync()
     {
         // Abandon the messages nobody started on, so they can't be started now, and make them visible
-        // again at once rather than when their lease runs out.
-        var abandoned = _leases.Keys.Where(lease => lease.IsBuffered && !lease.IsLost && lease.TryAbandon()).ToList();
+        // again at once rather than when their lease runs out. Those SQS has already taken back need
+        // no release, but are abandoned too so they stop being tracked and counted as buffered.
+        var abandoned = _leases.Keys.Where(lease => lease.IsBuffered && lease.TryAbandon()).ToList();
+        if (abandoned.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var lease in abandoned.Where(lease => lease.IsLost))
+        {
+            _leases.TryRemove(lease, out _);
+            JustSayingDiagnostics.MessagesBuffered.Add(-1, lease.Queue.Tags);
+        }
+
+        abandoned.RemoveAll(lease => lease.IsLost);
         if (abandoned.Count == 0)
         {
             return;
