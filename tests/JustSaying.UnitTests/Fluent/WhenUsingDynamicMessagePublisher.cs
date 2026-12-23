@@ -95,16 +95,16 @@ public class WhenUsingDynamicMessagePublisher
 
         public Task StartAsync(CancellationToken stoppingToken) => Task.CompletedTask;
 
-        public Task PublishAsync(Message message, CancellationToken cancellationToken)
+        public Task PublishAsync<TMessage>(TMessage message, CancellationToken cancellationToken) where TMessage : class
             => PublishAsync(message, null, cancellationToken);
 
-        public Task PublishAsync(Message message, PublishMetadata metadata, CancellationToken cancellationToken)
+        public Task PublishAsync<TMessage>(TMessage message, PublishMetadata metadata, CancellationToken cancellationToken) where TMessage : class
         {
             Interlocked.Increment(ref _published);
             return Task.CompletedTask;
         }
 
-        public Task PublishAsync(IEnumerable<Message> messages, PublishBatchMetadata metadata, CancellationToken cancellationToken)
+        public Task PublishBatchAsync<TMessage>(IEnumerable<TMessage> messages, PublishBatchMetadata metadata, CancellationToken cancellationToken) where TMessage : class
         {
             Interlocked.Add(ref _published, messages.Count());
             return Task.CompletedTask;
