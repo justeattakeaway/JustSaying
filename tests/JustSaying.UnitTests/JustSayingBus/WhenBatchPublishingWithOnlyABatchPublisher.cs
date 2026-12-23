@@ -27,7 +27,7 @@ public class WhenBatchPublishingWithOnlyABatchPublisher
         bus.AddMessageBatchPublisher<SimpleMessage>(publisher);
 
         // Act
-        await bus.PublishAsync([new SimpleMessage(), new SimpleMessage()], new PublishBatchMetadata(), CancellationToken.None);
+        await bus.PublishBatchAsync([new SimpleMessage(), new SimpleMessage()], new PublishBatchMetadata(), CancellationToken.None);
 
         // Assert
         publisher.PublishedCount.ShouldBe(2);
@@ -41,7 +41,7 @@ public class WhenBatchPublishingWithOnlyABatchPublisher
 
         public Task StartAsync(CancellationToken stoppingToken) => Task.CompletedTask;
 
-        public Task PublishAsync(IEnumerable<Message> messages, PublishBatchMetadata metadata, CancellationToken cancellationToken)
+        public Task PublishBatchAsync<TMessage>(IEnumerable<TMessage> messages, PublishBatchMetadata metadata, CancellationToken cancellationToken) where TMessage : class
         {
             PublishedCount += messages.Count();
             return Task.CompletedTask;
