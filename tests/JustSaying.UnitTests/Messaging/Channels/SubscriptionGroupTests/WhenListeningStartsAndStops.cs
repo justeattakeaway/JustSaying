@@ -39,7 +39,7 @@ public class WhenListeningStartsAndStops : BaseSubscriptionGroupTests
         var sqsSource = new SqsSource
         {
             SqsQueue = sqsQueue,
-            MessageConverter = new InboundMessageConverter(new SystemTextJsonMessageBodySerializer<SimpleMessage>(SystemTextJsonMessageBodySerializer.DefaultJsonSerializerOptions), new MessageCompressionRegistry(), false)
+            MessageConverter = new InboundMessageConverter(new SystemTextJsonMessageBodySerializer<SimpleMessage>(SystemTextJsonMessageBodySerializer.DefaultJsonSerializerOptions).Erase(), new MessageCompressionRegistry(), false)
         };
 
         _queue = sqsSource.SqsQueue as FakeSqsQueue;
@@ -65,7 +65,9 @@ public class WhenListeningStartsAndStops : BaseSubscriptionGroupTests
     [Test]
     public void TheMaxMessageAllowanceIsGrabbed()
     {
-        _queue.ReceiveMessageRequests.ShouldAllBe(req => req.MaxNumOfMessages == _expectedMaxMessageCount);
+        // The first receive fills a batch; later ones ask only for what the group has room for
+        _queue.ReceiveMessageRequests.ShouldContain(req => req.MaxNumOfMessages == _expectedMaxMessageCount);
+        _queue.ReceiveMessageRequests.ShouldAllBe(req => req.MaxNumOfMessages >= 1 && req.MaxNumOfMessages <= _expectedMaxMessageCount);
     }
 
     [Test]

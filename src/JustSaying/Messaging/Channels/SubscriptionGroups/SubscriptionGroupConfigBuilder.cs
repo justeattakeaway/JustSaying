@@ -25,6 +25,8 @@ public class SubscriptionGroupConfigBuilder(string groupName)
     private int? _multiplexerCapacity;
     private int? _prefetch;
     private ConcurrencyLimitType? _concurrencyLimitType;
+    private bool? _visibilityRenewal;
+    private TimeSpan? _maxVisibilityRenewal;
 
     /// <summary>
     /// Adds an <see cref="ISqsQueue"/> to be consumed by this <see cref="ISubscriptionGroup"/>.
@@ -83,6 +85,7 @@ public class SubscriptionGroupConfigBuilder(string groupName)
     /// </summary>
     /// <param name="bufferSize">The maximum number of messages for each queue to buffer.</param>
     /// <returns>This builder object.</returns>
+[Obsolete("Subscription groups now size their buffers from how fast handlers run, so this setting has no effect and will be removed in a future major release.")]
     public SubscriptionGroupConfigBuilder WithBufferSize(int bufferSize)
     {
         _bufferSize = bufferSize;
@@ -118,6 +121,7 @@ public class SubscriptionGroupConfigBuilder(string groupName)
     /// </summary>
     /// <param name="multiplexerCapacity">The maximum multiplexer capacity.</param>
     /// <returns>This builder object.</returns>
+[Obsolete("Subscription groups now size their buffers from how fast handlers run, so this setting has no effect and will be removed in a future major release.")]
     public SubscriptionGroupConfigBuilder WithMultiplexerCapacity(int multiplexerCapacity)
     {
         _multiplexerCapacity = multiplexerCapacity;
@@ -132,6 +136,32 @@ public class SubscriptionGroupConfigBuilder(string groupName)
     public SubscriptionGroupConfigBuilder WithPrefetch(int prefetch)
     {
         _prefetch = prefetch;
+        return this;
+    }
+
+    /// <summary>
+    /// Specifies whether this subscription group keeps extending the visibility timeout of the
+    /// messages it has received until those messages are handled, so SQS doesn't deliver them again in
+    /// the meantime. Defaults to <see cref="SubscriptionGroupSettingsBuilder.VisibilityRenewal"/>.
+    /// </summary>
+    /// <param name="enabled">Whether to renew message visibility.</param>
+    /// <returns>This builder object.</returns>
+    public SubscriptionGroupConfigBuilder WithVisibilityRenewal(bool enabled)
+    {
+        _visibilityRenewal = enabled;
+        return this;
+    }
+
+    /// <summary>
+    /// Specifies the longest this subscription group keeps a message hidden from other consumers by
+    /// renewing its visibility timeout, measured from when it was received. Defaults to
+    /// <see cref="SubscriptionGroupSettingsBuilder.MaxVisibilityRenewal"/>.
+    /// </summary>
+    /// <param name="maxVisibilityRenewal">The longest to keep renewing a message's visibility.</param>
+    /// <returns>This builder object.</returns>
+    public SubscriptionGroupConfigBuilder WithMaxVisibilityRenewal(TimeSpan maxVisibilityRenewal)
+    {
+        _maxVisibilityRenewal = maxVisibilityRenewal;
         return this;
     }
 
@@ -155,6 +185,8 @@ public class SubscriptionGroupConfigBuilder(string groupName)
             _receiveMessagesWaitTime ?? defaults.ReceiveMessagesWaitTime,
             _multiplexerCapacity ?? defaults.MultiplexerCapacity,
             _prefetch ?? defaults.Prefetch,
+            _visibilityRenewal ?? defaults.VisibilityRenewal,
+            _maxVisibilityRenewal ?? defaults.MaxVisibilityRenewal,
             _sqsSources);
 
         settings.Validate();

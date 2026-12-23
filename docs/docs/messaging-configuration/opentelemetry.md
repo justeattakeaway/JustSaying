@@ -129,6 +129,25 @@ JustSaying emits the following metrics through the `JustSaying` meter:
 | `justsaying.messages.processed` | Counter | `{message}` | Number of messages processed by handlers. Tagged with `messaging.destination.name`, `messaging.message.type`, and `error.type` on failure. |
 | `justsaying.messages.throttled` | Counter | `{event}` | Number of times message receiving was throttled due to concurrency limits. |
 
+### Subscription group metrics
+
+These show how many messages each subscription group holds, and whether they wait long enough for SQS to take them back. They are tagged with `justsaying.subscription_group` and, except for the gauge, `messaging.destination.name`.
+
+| Metric | Type | Unit | Description |
+|--------|------|------|-------------|
+| `justsaying.messages.buffered` | UpDownCounter | `{message}` | Messages received and waiting for a handler. |
+| `justsaying.messages.in_flight` | UpDownCounter | `{message}` | Messages being handled. |
+| `justsaying.receive.target` | Gauge | `{message}` | How many messages the group currently allows to be received and not yet handled. |
+| `justsaying.receive.requested` | Histogram | `{message}` | How many messages each receive call asked SQS for. |
+| `justsaying.message.wait.duration` | Histogram | `s` | How long a message waited between being received and a handler starting on it. |
+| `justsaying.message.lease.used` | Histogram | `1` | That wait as a fraction of the queue's visibility timeout. Above 1, SQS may already have delivered the message again. Only for queues whose visibility timeout JustSaying knows. |
+| `justsaying.message.receive_count` | Histogram | `{delivery}` | The message's SQS `ApproximateReceiveCount` as a handler starts. Values above 1 are redeliveries. |
+| `justsaying.message.lease.lost` | Counter | `{message}` | Messages whose visibility ran out, or which SQS refused to renew, while JustSaying held them. `justsaying.lease.stage` says whether the message was `buffered` or `handling`. |
+| `justsaying.visibility.renewals` | Counter | `{message}` | Visibility renewals, with `justsaying.renewal.outcome` of `renewed`, `lost` or `failed`. |
+| `justsaying.visibility.renewal.margin` | Histogram | `s` | How long a message's lease still had to run when SQS confirmed its renewal. Renewal starts with a third of the visibility timeout left, so this normally sits close to that; near or below zero, renewals are running late. |
+
+A healthy group has `justsaying.message.lease.lost` at zero, `justsaying.message.lease.used` well below 1, and `justsaying.visibility.renewal.margin` well above zero. JustSaying also logs a warning, at most once a minute per group, when a message on a queue it doesn't renew waits for more than half its visibility timeout, and when a renewal is confirmed with less than one renewal check interval of its lease left.
+
 ### Example: Viewing Metrics in Grafana
 
 Once exported (e.g. via OTLP to Prometheus), you can create dashboards for:
@@ -137,6 +156,7 @@ Once exported (e.g. via OTLP to Prometheus), you can create dashboards for:
 - **Processing latency** — `histogram_quantile(0.95, rate(messaging_process_duration_bucket[5m]))` for p95 handler duration
 - **Error rate** — Filter `justsaying_messages_processed_total` by `error.type != ""` for failed messages
 - **Throttling** — `rate(justsaying_messages_throttled_total[5m])` to see if consumers are being back-pressured
+- **Lost leases** — `rate(justsaying_message_lease_lost_total[5m])` should be zero; anything else means messages are being handled more than once
 
 ## Extracting the Diagnostic Constants
 

@@ -36,7 +36,7 @@ public class WhenListeningWithMultipleGroups : BaseSubscriptionGroupTests
                 }.AsEnumerable()),
             "C7506B3F-81DA-4898-82A5-C0293523592A");
 
-        var messageConverter = new InboundMessageConverter(new SystemTextJsonMessageBodySerializer<SimpleMessage>(SystemTextJsonMessageBodySerializer.DefaultJsonSerializerOptions), new MessageCompressionRegistry(), false);
+        var messageConverter = new InboundMessageConverter(new SystemTextJsonMessageBodySerializer<SimpleMessage>(SystemTextJsonMessageBodySerializer.DefaultJsonSerializerOptions).Erase(), new MessageCompressionRegistry(), false);
         _queueA = new SqsSource
         {
             SqsQueue = queueA,
@@ -57,9 +57,8 @@ public class WhenListeningWithMultipleGroups : BaseSubscriptionGroupTests
                 "queueA", new SubscriptionGroupConfigBuilder("queueA")
                     .AddQueue(_queueA)
                     .WithPrefetch(5)
-                    .WithBufferSize(20)
                     .WithConcurrencyLimit(1)
-                    .WithMultiplexerCapacity(30)
+                    .WithMaxVisibilityRenewal(TimeSpan.FromMinutes(5))
             },
             { "queueB", new SubscriptionGroupConfigBuilder("queueB").AddQueue(_queueB) }
         };

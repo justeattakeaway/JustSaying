@@ -95,9 +95,7 @@ public class SubscriptionGroupCollectionTests
         var bus = new JustSaying.JustSayingBus(config, new NewtonsoftSerializationFactory(), MessageReceivePauseSignal, LoggerFactory, MessageMonitor);
 
         var defaultSubscriptionSettings = new SubscriptionGroupSettingsBuilder()
-            .WithDefaultMultiplexerCapacity(1)
             .WithDefaultPrefetch(1)
-            .WithDefaultBufferSize(1)
             .WithDefaultConcurrencyLimit(1);
 
         bus.SetGroupSettings(defaultSubscriptionSettings, new Dictionary<string, SubscriptionGroupConfigBuilder>());
@@ -116,7 +114,7 @@ public class SubscriptionGroupCollectionTests
 
         var messageConverter = new OutboundMessageConverter(
             PublishDestinationType.Queue,
-            new SystemTextJsonMessageBodySerializer<TestJustSayingMessage>(SystemTextJsonMessageBodySerializer.DefaultJsonSerializerOptions),
+            new SystemTextJsonMessageBodySerializer<TestJustSayingMessage>(SystemTextJsonMessageBodySerializer.DefaultJsonSerializerOptions).Erase(),
             new MessageCompressionRegistry(),
             new PublishCompressionOptions(),
             "TestJustSayingMessage",
@@ -146,7 +144,7 @@ public class SubscriptionGroupCollectionTests
     {
         public string QueueName { get; set; }
 
-        public static IMessageBodySerializer Serializer => new SystemTextJsonMessageBodySerializer<TestJustSayingMessage>(SystemTextJsonMessageBodySerializer.DefaultJsonSerializerOptions);
+        public static IMessageBodySerializer Serializer => new SystemTextJsonMessageBodySerializer<TestJustSayingMessage>(SystemTextJsonMessageBodySerializer.DefaultJsonSerializerOptions).Erase();
 
         public override string ToString()
         {

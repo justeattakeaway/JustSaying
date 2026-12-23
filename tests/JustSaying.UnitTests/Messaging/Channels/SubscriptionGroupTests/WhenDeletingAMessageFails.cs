@@ -87,8 +87,8 @@ public class WhenDeletingAMessageFails
 
     private sealed class FakeBodyDeserializer(JustSaying.Models.Message message) : IMessageBodySerializer
     {
-        public string Serialize(JustSaying.Models.Message message) => throw new NotImplementedException();
-        public JustSaying.Models.Message Deserialize(string body) => message;
+        public string Serialize(object message) => throw new NotImplementedException();
+        public object Deserialize(string body) => message;
     }
 
     private sealed class QueueWithFailingDelete(string queueName, int messageCount, int failingDeletes) : ISqsQueue
@@ -139,5 +139,12 @@ public class WhenDeletingAMessageFails
         public Task TagQueueAsync(string queueUrl, Dictionary<string, string> tags, CancellationToken cancellationToken) => Task.CompletedTask;
 
         public Task ChangeMessageVisibilityAsync(string queueUrl, string receiptHandle, int visibilityTimeoutInSeconds, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task<ChangeMessageVisibilityBatchResponse> ChangeMessageVisibilityBatchAsync(string queueUrl, List<ChangeMessageVisibilityBatchRequestEntry> entries, CancellationToken cancellationToken)
+            => Task.FromResult(new ChangeMessageVisibilityBatchResponse
+            {
+                Successful = [.. entries.Select(entry => new ChangeMessageVisibilityBatchResultEntry { Id = entry.Id })],
+                Failed = [],
+            });
     }
 }

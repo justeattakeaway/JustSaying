@@ -40,4 +40,16 @@ public interface ISubscriptionGroupSettings
     /// Gets the type of concurrency limiting applied to message processing.
     /// </summary>
     public ConcurrencyLimitType ConcurrencyLimitType { get; }
+
+    /// <summary>
+    /// Gets whether the subscription group keeps extending the visibility timeout of the messages it
+    /// has received until they are handled, so SQS doesn't deliver them again in the meantime.
+    /// </summary>
+    public bool VisibilityRenewal { get; }
+
+    /// <summary>
+    /// Gets the longest a subscription group will keep a message hidden from other consumers by
+    /// renewing its visibility timeout, measured from when it was received.
+    /// </summary>
+    public TimeSpan MaxVisibilityRenewal { get; }
 }
