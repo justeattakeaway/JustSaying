@@ -32,7 +32,7 @@ public class WhenBatchPublishingWithABackoff
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
 
         // Act - with the single message backoff this waits an hour and is cancelled.
-        await bus.PublishAsync([new SimpleMessage()], new PublishBatchMetadata(), cts.Token);
+        await bus.PublishBatchAsync([new SimpleMessage()], new PublishBatchMetadata(), cts.Token);
 
         // Assert
         publisher.Attempts.ShouldBe(2);
@@ -46,13 +46,13 @@ public class WhenBatchPublishingWithABackoff
 
         public Task StartAsync(CancellationToken stoppingToken) => Task.CompletedTask;
 
-        public Task PublishAsync(Message message, CancellationToken cancellationToken)
+        public Task PublishAsync<TMessage>(TMessage message, CancellationToken cancellationToken) where TMessage : class
             => throw new NotSupportedException();
 
-        public Task PublishAsync(Message message, PublishMetadata metadata, CancellationToken cancellationToken)
+        public Task PublishAsync<TMessage>(TMessage message, PublishMetadata metadata, CancellationToken cancellationToken) where TMessage : class
             => throw new NotSupportedException();
 
-        public Task PublishAsync(IEnumerable<Message> messages, PublishBatchMetadata metadata, CancellationToken cancellationToken)
+        public Task PublishBatchAsync<TMessage>(IEnumerable<TMessage> messages, PublishBatchMetadata metadata, CancellationToken cancellationToken) where TMessage : class
         {
             if (++Attempts == 1)
             {
