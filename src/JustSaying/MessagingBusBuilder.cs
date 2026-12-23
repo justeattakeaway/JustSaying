@@ -197,6 +197,28 @@ public sealed class MessagingBusBuilder
     }
 
     /// <summary>
+    /// Gets the clock for every wait, timeout, timer and duration in the buses this builds.
+    /// </summary>
+    internal TimeProvider TimeProvider { get; private set; } = TimeProvider.System;
+
+    /// <summary>
+    /// Specifies the clock for every wait, timeout, timer and duration in the buses this builds, so
+    /// that tests can control time with a fake <see cref="System.TimeProvider"/>.
+    /// </summary>
+    /// <param name="timeProvider">The <see cref="System.TimeProvider"/> to use.</param>
+    /// <returns>
+    /// The current <see cref="MessagingBusBuilder"/>.
+    /// </returns>
+    /// <exception cref="ArgumentNullException">
+    /// <paramref name="timeProvider"/> is <see langword="null"/>.
+    /// </exception>
+    internal MessagingBusBuilder WithTimeProvider(TimeProvider timeProvider)
+    {
+        TimeProvider = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
+        return this;
+    }
+
+    /// <summary>
     /// Creates a new instance of <see cref="IAwsClientFactory"/>.
     /// </summary>
     /// <returns>
@@ -219,9 +241,12 @@ public sealed class MessagingBusBuilder
 
         config.Validate();
 
+        // The bus is also the batch publisher (it's what IMessageBatchPublisher resolves to), so it
+        // needs the batch configuration too.
+        var publishBatchConfiguration = MessagingConfig.BuildPublishBatchConfiguration();
         ILoggerFactory loggerFactory = ServiceResolver.ResolveService<ILoggerFactory>();
 
-        JustSayingBus bus = CreateBus(config, loggerFactory);
+        JustSayingBus bus = CreateBus(config, loggerFactory, publishBatchConfiguration);
         IAwsClientFactoryProxy proxy = CreateFactoryProxy();
 
         PublicationsBuilder?.Configure(bus, proxy, loggerFactory, ServiceResolver);
@@ -268,7 +293,10 @@ public sealed class MessagingBusBuilder
 
         JustSayingBus bus = CreateBus(config, loggerFactory);
         IAwsClientFactoryProxy proxy = CreateFactoryProxy();
-        IVerifyAmazonQueues creator = new AmazonQueueCreator(proxy, loggerFactory);
+        IVerifyAmazonQueues creator = new AmazonQueueCreator(proxy, loggerFactory)
+        {
+            TimeProvider = TimeProvider,
+        };
 
         SubscriptionBuilder.Configure(bus, ServiceResolver, creator, proxy, loggerFactory);
 
@@ -281,7 +309,10 @@ public sealed class MessagingBusBuilder
         IMessageReceivePauseSignal messageReceivePauseSignal = ServiceResolver.ResolveService<IMessageReceivePauseSignal>();
         IMessageMonitor monitor = ServiceResolver.ResolveOptionalService<IMessageMonitor>() ?? new NullOpMessageMonitor();
 
-        return new JustSayingBus(config, serializationFactory, messageReceivePauseSignal, loggerFactory, monitor, publishBatchConfiguration);
+        return new JustSayingBus(config, serializationFactory, messageReceivePauseSignal, loggerFactory, monitor, publishBatchConfiguration)
+        {
+            TimeProvider = TimeProvider,
+        };
     }
 
     private IAwsClientFactoryProxy CreateFactoryProxy()

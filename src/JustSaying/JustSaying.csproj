@@ -7,10 +7,14 @@
     <ProjectReference Include="..\JustSaying.Models\JustSaying.Models.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="JustSaying.AsyncApi.Tests" Key="$(JustSayingKey)" />
     <InternalsVisibleTo Include="JustSaying.IntegrationTests" Key="$(JustSayingKey)" />
     <InternalsVisibleTo Include="JustSaying.UnitTests" Key="$(JustSayingKey)" />
+    <InternalsVisibleTo Include="JustSaying.CloudEvents" Key="$(JustSayingKey)" />
+    <InternalsVisibleTo Include="JustSaying.CloudEvents.Tests" Key="$(JustSayingKey)" />
     <InternalsVisibleTo Include="JustSaying.Extensions.DependencyInjection.Microsoft" Key="$(JustSayingKey)" />
     <InternalsVisibleTo Include="JustSaying.Extensions.OpenTelemetry.Tests" Key="$(JustSayingKey)" />
+    <InternalsVisibleTo Include="JustSaying.Simulation.Tests" Key="$(JustSayingKey)" />
     <InternalsVisibleTo Include="DynamicProxyGenAssembly2" Key="$(DynamicProxyGenAssembly2PublicKey)" />
   </ItemGroup>
   <ItemGroup>
@@ -20,9 +24,14 @@
     <PackageReference Include="Newtonsoft.Json" />
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' == 'net462' Or '$(TargetFramework)' == 'netstandard2.0'">
+    <PackageReference Include="Microsoft.Bcl.TimeProvider" />
     <PackageReference Include="System.Diagnostics.DiagnosticSource" />
     <PackageReference Include="System.Text.Json" />
     <PackageReference Include="System.Threading.Channels" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="All" />
+    <AdditionalFiles Include="BannedSymbols.txt" />
   </ItemGroup>
   <ItemGroup>
     <Using Remove="System.Net.Http" />

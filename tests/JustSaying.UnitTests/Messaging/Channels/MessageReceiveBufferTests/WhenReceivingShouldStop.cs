@@ -9,6 +9,7 @@ using JustSaying.Messaging.Middleware.Receive;
 using JustSaying.TestingFramework;
 using JustSaying.UnitTests.Messaging.Channels.SubscriptionGroupTests;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Time.Testing;
 
 namespace JustSaying.UnitTests.Messaging.Channels.MessageReceiveBufferTests;
 
@@ -19,6 +20,7 @@ public class WhenReceivingShouldStop
     private MessageReceivePauseSignal _messageReceivePauseSignal;
     private MessageReceiveBuffer _messageReceiveBuffer;
     private FakeSqsQueue _queue;
+    private FakeTimeProvider _time;
 
     [Before(Test)]
     public void Setup()
@@ -37,10 +39,11 @@ public class WhenReceivingShouldStop
         var source = new SqsSource
         {
             SqsQueue = _queue,
-            MessageConverter = new InboundMessageConverter(SimpleMessage.Serializer, new MessageCompressionRegistry(), false)
+            MessageConverter = new InboundMessageConverter(SimpleMessage.Serializer.Erase(), new MessageCompressionRegistry(), false)
         };
 
         _messageReceivePauseSignal = new MessageReceivePauseSignal();
+        _time = new FakeTimeProvider();
 
         var monitor = new TrackingLoggingMonitor(
             loggerFactory.CreateLogger<TrackingLoggingMonitor>());
@@ -54,7 +57,8 @@ public class WhenReceivingShouldStop
             sqsMiddleware,
             _messageReceivePauseSignal,
             monitor,
-            loggerFactory.CreateLogger<IMessageReceiveBuffer>());
+            loggerFactory.CreateLogger<IMessageReceiveBuffer>(),
+            _time);
     }
 
     private async Task<int> Messages()
@@ -75,6 +79,16 @@ public class WhenReceivingShouldStop
         return messagesProcessed;
     }
 
+    private async Task AdvanceAsync(TimeSpan duration)
+    {
+        var step = TimeSpan.FromMilliseconds(100);
+        for (var elapsed = TimeSpan.Zero; elapsed < duration; elapsed += step)
+        {
+            _time.Advance(step);
+            await Task.Yield();
+        }
+    }
+
     [Test]
     public async Task No_Messages_Are_Processed()
     {
@@ -85,8 +99,9 @@ public class WhenReceivingShouldStop
         _ = _messageReceiveBuffer.RunAsync(cts.Token);
         var readTask = Messages();
 
-        // Check if we can start receiving for a while
-        await Task.Delay(TimeSpan.FromMilliseconds(150), cts.Token);
+        // Let a minute of paused time pass: the buffer wakes every 100ms to check the signal
+        await AdvanceAsync(TimeSpan.FromMinutes(1));
+        _queue.ReceiveMessageRequests.ShouldBeEmpty();
 
         // Cancel token
         await cts.CancelAsync();
@@ -111,14 +126,19 @@ public class WhenReceivingShouldStop
         _ = _messageReceiveBuffer.RunAsync(cts.Token);
         var readTask = Messages();
 
-        // Check if we can start receiving for a while
-        await Task.Delay(TimeSpan.FromMilliseconds(50), cts.Token);
+        // Let paused time pass without receiving anything
+        await AdvanceAsync(TimeSpan.FromSeconds(10));
+        _queue.ReceiveMessageRequests.ShouldBeEmpty();
 
-        // Signal start receiving messages
+        // Signal start receiving messages; the buffer notices on its next 100ms wake-up
         _messageReceivePauseSignal.Resume();
 
-        // Read messages for a while
-        await _queue.ReceivedAllMessages.WaitAsync(TimeSpan.FromSeconds(5), cts.Token);
+        using var watchdog = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        while (!_queue.ReceivedAllMessages.IsCompleted)
+        {
+            watchdog.Token.ThrowIfCancellationRequested();
+            await AdvanceAsync(TimeSpan.FromMilliseconds(100));
+        }
 
         // Cancel token
         await cts.CancelAsync();

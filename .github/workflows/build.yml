@@ -122,6 +122,8 @@ jobs:
         with:
           subject-path: |
             ./artifacts/bin/JustSaying/release*/JustSaying.dll
+            ./artifacts/bin/JustSaying.AsyncApi/release*/JustSaying.AsyncApi.dll
+            ./artifacts/bin/JustSaying.CloudEvents/release*/JustSaying.CloudEvents.dll
             ./artifacts/bin/JustSaying.Extensions.Aws/release*/JustSaying.Extensions.Aws.dll
             ./artifacts/bin/JustSaying.Extensions.DependencyInjection.Microsoft/release*/JustSaying.Extensions.DependencyInjection.Microsoft.dll
             ./artifacts/bin/JustSaying.Extensions.DependencyInjection.StructureMap/release*/JustSaying.Extensions.DependencyInjection.StructureMap.dll
@@ -134,6 +136,34 @@ jobs:
           name: packages-${{ matrix.os-name }}
           path: ./artifacts/package/release
           if-no-files-found: error
+
+  native-aot:
+    name: native-aot (linux)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+
+      - name: Setup NuGet cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj', '**/*.props') }}
+          restore-keys: ${{ runner.os }}-nuget-
+
+      - name: Install Native AOT prerequisites
+        run: sudo apt-get update && sudo apt-get install --yes clang zlib1g-dev
+
+      - name: Publish Native AOT test app
+        run: dotnet publish tests/JustSaying.AotTest/JustSaying.AotTest.csproj --configuration Release --runtime linux-x64 --output "${{ runner.temp }}/native-aot"
+
+      # Running the published native binary executes the TUnit suite under Native AOT
+      # (in-memory via LocalSqsSnsMessaging). A non-zero exit code fails the job.
+      - name: Run Native AOT tests
+        run: "${{ runner.temp }}/native-aot/JustSaying.AotTest"
 
   validate-packages:
     needs: build
