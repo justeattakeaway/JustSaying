@@ -9,7 +9,7 @@ namespace JustSaying.Fluent;
 internal sealed class DynamicMessagePublisher(
     Func<object, string> topicNameCustomizer,
     Func<string, StaticPublicationConfiguration> staticConfigBuilder,
-    ILoggerFactory loggerFactory) : IMessagePublisher, IMessageBatchPublisher
+    ILoggerFactory loggerFactory) : IMessagePublisher, IMessageBatchPublisher, IPreparedBatchPublisher
 {
     private readonly ConcurrentDictionary<string, Lazy<Task<StaticPublicationConfiguration>>> _publisherConfigurationCache = new();
     private readonly ILogger<DynamicMessagePublisher> _logger = loggerFactory.CreateLogger<DynamicMessagePublisher>();
@@ -45,16 +45,23 @@ internal sealed class DynamicMessagePublisher(
     /// <inheritdoc/>
     public async Task PublishBatchAsync<TMessage>(IEnumerable<TMessage> messages, PublishBatchMetadata metadata, CancellationToken cancellationToken) where TMessage : class
     {
-        var publisherTask = new List<Task>();
+        var batches = await PrepareBatchAsync(messages.ToList(), metadata, cancellationToken).ConfigureAwait(false);
+        await batches.SendAllAsync(batch => batch.SendAsync(cancellationToken)).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<PreparedBatch>> PrepareBatchAsync<TMessage>(IReadOnlyCollection<TMessage> messages, PublishBatchMetadata metadata, CancellationToken cancellationToken) where TMessage : class
+    {
+        var batches = new List<PreparedBatch>();
         foreach (var groupByTopic in messages.GroupBy(x => _topicNameCustomizer(x)))
         {
             string topicName = groupByTopic.Key;
             var batch = groupByTopic.ToList();
             var publisherConfig = await GetPublisherConfigAsync(topicName, cancellationToken).ConfigureAwait(false);
-            publisherTask.Add(publisherConfig.BatchPublisher.PublishBatchAsync(batch, metadata, cancellationToken));
+            batches.AddRange(await publisherConfig.BatchPublisher.PrepareAsync(batch, metadata, cancellationToken).ConfigureAwait(false));
         }
 
-        await Task.WhenAll(publisherTask).ConfigureAwait(false);
+        return batches;
     }
 
     private Dictionary<string, InterrogationResult> GetInterrogationResultForTasks(Func<StaticPublicationConfiguration, InterrogationResult> interrogate) =>

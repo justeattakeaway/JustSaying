@@ -1,4 +1,5 @@
 using Amazon.SimpleNotificationService;
+using JustSaying.AwsTools;
 using JustSaying.AwsTools.MessageHandling;
 using JustSaying.Messaging;
 using JustSaying.Messaging.Compression;
@@ -40,7 +41,8 @@ public abstract class WhenPublishingTestBase
             new MessageCompressionRegistry(),
             new PublishCompressionOptions(),
             subject ?? nameof(SimpleMessage),
-            false);
+            false,
+            JustSayingConstants.DefaultSnsMaximumMessageSize);
     }
 
     protected abstract Task WhenAsync();

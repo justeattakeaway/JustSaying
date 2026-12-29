@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using JustSaying.AwsTools.MessageHandling;
 using JustSaying.AwsTools.MessageHandling.Dispatch;
 using JustSaying.Extensions;
 using JustSaying.Fluent;
@@ -643,9 +644,6 @@ public sealed class JustSayingBus : IMessagingBus, IMessagePublisher, IMessageBa
         Type messageType,
         CancellationToken cancellationToken) where TMessage : class
     {
-        var batchSize = metadata?.BatchSize ?? 10;
-        batchSize = Math.Min(batchSize, 10);
-
         using var activity = JustSayingDiagnostics.ActivitySource.StartActivity(
             $"{messageType.ToReadableName()} publish",
             ActivityKind.Producer);
@@ -662,11 +660,31 @@ public sealed class JustSayingBus : IMessagingBus, IMessagePublisher, IMessageBa
 
         try
         {
-            foreach (var chunk in messages.Chunk(batchSize))
-            {
-                await PublishChunkAsync(publisher, chunk, metadata, messageType, activity, cancellationToken)
-                    .ConfigureAwait(false);
-            }
+            // The requests are worked out before any of them is made, so that each one can be retried on its
+            // own. Retrying anything larger would publish again whatever had already been accepted.
+            IReadOnlyList<PreparedBatch> batches = null;
+
+            await WithBatchRetriesAsync(
+                async () => batches = await publisher.PrepareAsync(messages, metadata, cancellationToken).ConfigureAwait(false),
+                messages.Count,
+                messageType,
+                activity,
+                cancellationToken).ConfigureAwait(false);
+
+            await batches.SendAllAsync(batch => WithBatchRetriesAsync(
+                async () =>
+                {
+                    using (_monitor.MeasurePublish(TimeProvider))
+                    {
+                        await batch.SendAsync(cancellationToken).ConfigureAwait(false);
+                    }
+
+                    JustSayingDiagnostics.ClientSentMessages.Add(batch.MessageCount);
+                },
+                batch.MessageCount,
+                messageType,
+                activity,
+                cancellationToken)).ConfigureAwait(false);
         }
         finally
         {
@@ -676,26 +694,18 @@ public sealed class JustSayingBus : IMessagingBus, IMessagePublisher, IMessageBa
         }
     }
 
-    private async Task PublishChunkAsync<TMessage>(
-        IMessageBatchPublisher publisher,
-        TMessage[] chunk,
-        PublishBatchMetadata metadata,
+    private async Task WithBatchRetriesAsync(
+        Func<Task> action,
+        int messageCount,
         Type messageType,
         Activity activity,
-        CancellationToken cancellationToken) where TMessage : class
+        CancellationToken cancellationToken)
     {
-        // Each chunk is retried on its own, so a transient failure of one chunk
-        // does not cause chunks that were already published to be published again.
         for (int attemptCount = 1; ; attemptCount++)
         {
             try
             {
-                using (_monitor.MeasurePublish(TimeProvider))
-                {
-                    await publisher.PublishBatchAsync(chunk, metadata, cancellationToken).ConfigureAwait(false);
-                }
-
-                JustSayingDiagnostics.ClientSentMessages.Add(chunk.Length);
+                await action().ConfigureAwait(false);
                 return;
             }
             catch (Exception ex)
@@ -716,7 +726,7 @@ public sealed class JustSayingBus : IMessagingBus, IMessagePublisher, IMessageBa
                             }));
                     }
 
-                    JustSayingDiagnostics.ClientSentMessages.Add(chunk.Length,
+                    JustSayingDiagnostics.ClientSentMessages.Add(messageCount,
                         new KeyValuePair<string, object>("error.type", ex.GetType().FullName));
 
                     _log.LogError(
@@ -749,8 +759,10 @@ public sealed class JustSayingBus : IMessagingBus, IMessagePublisher, IMessageBa
         }
 
         // A message that can't be serialized (an unsupported type, missing source-generated metadata, a cycle,
-        // NaN and similar) fails the same way every time, so retrying only delays the error.
-        return exception is not (System.Text.Json.JsonException
+        // NaN and similar) or is too large for its destination fails the same way every time, so retrying only
+        // delays the error.
+        return exception is not (MessageTooLargeException
+            or System.Text.Json.JsonException
             or Newtonsoft.Json.JsonException
             or NotSupportedException
             or ArgumentException);

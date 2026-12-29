@@ -13,7 +13,7 @@ namespace JustSaying.UnitTests.JustSayingBus;
 
 /// <summary>
 /// Publish re-attempts exist for transient AWS failures. A message that can't be serialized fails the
-/// same way on every attempt, and a publish the caller cancelled shouldn't be attempted again, so both
+/// same way on every attempt, as does one that is too large for its destination, and a publish the caller cancelled shouldn't be attempted again, so they
 /// fail fast with the original exception.
 /// </summary>
 public class WhenPublishingFailsDeterministically
@@ -25,7 +25,8 @@ public class WhenPublishingFailsDeterministically
     [Arguments(typeof(Newtonsoft.Json.JsonSerializationException))]
     [Arguments(typeof(NotSupportedException))]
     [Arguments(typeof(ArgumentException))]
-    public async Task ASerializationFailureIsNotRetried(Type exceptionType)
+    [Arguments(typeof(MessageTooLargeException))]
+    public async Task AFailureToConvertTheMessageIsNotRetried(Type exceptionType)
     {
         var exception = (Exception)Activator.CreateInstance(exceptionType);
         var publisher = Substitute.For<IMessagePublisher>();

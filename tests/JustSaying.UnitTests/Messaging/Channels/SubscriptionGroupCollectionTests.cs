@@ -1,4 +1,5 @@
 using Amazon.SQS.Model;
+using JustSaying.AwsTools;
 using JustSaying.AwsTools.MessageHandling;
 using JustSaying.Messaging;
 using JustSaying.Messaging.Channels.Receive;
@@ -118,7 +119,8 @@ public class SubscriptionGroupCollectionTests
             new MessageCompressionRegistry(),
             new PublishCompressionOptions(),
             "TestJustSayingMessage",
-            false);
+            false,
+            JustSayingConstants.DefaultSqsMaximumMessageSize);
 
         List<Message> messages = [new TestMessage { Body = (await messageConverter.ConvertToOutboundMessageAsync(message, null)).Body }];
 

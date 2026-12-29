@@ -32,6 +32,8 @@ public sealed class TopicPublicationBuilder<T> : IPublicationBuilder<T> where T 
 
     private PublishCompressionOptions CompressionOptions { get; set; }
 
+    private int? MaximumMessageSize { get; set; }
+
     private Func<Exception, T, bool> ExceptionHandler { get; set; }
 
     private Func<Exception, IReadOnlyCollection<T>, bool> ExceptionBatchHandler { get; set; }
@@ -182,6 +184,27 @@ public sealed class TopicPublicationBuilder<T> : IPublicationBuilder<T> where T 
     }
 
     /// <summary>
+    /// Describes the maximum size of a message that a topic addressed by ARN
+    /// (<see cref="TopicDestination.FromArn(string)"/>) accepts. Only needed when the topic's
+    /// <c>MaximumMessageSize</c> attribute has been changed from the SNS default of 256 KiB.
+    /// </summary>
+    /// <param name="maximumMessageSize">The maximum message size, in bytes.</param>
+    /// <returns>The current <see cref="TopicPublicationBuilder{T}"/>.</returns>
+    /// <remarks>
+    /// JustSaying doesn't read or change the attributes of a topic it doesn't own, so this doesn't configure the
+    /// topic. It is the limit that messages are compressed and batched to fit. For a topic JustSaying owns, use
+    /// <see cref="TopicInfrastructure.WithMaximumMessageSize(int)"/>, which also applies it to the topic.
+    /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="maximumMessageSize"/> is outside the range SNS accepts, 1 KiB to 1 MiB.
+    /// </exception>
+    public TopicPublicationBuilder<T> WithMaximumMessageSize(int maximumMessageSize)
+    {
+        MaximumMessageSize = MaximumMessageSizeValidator.ValidateForTopic(maximumMessageSize);
+        return this;
+    }
+
+    /// <summary>
     /// Configures an exception handler to use when publishing a message fails.
     /// </summary>
     /// <param name="exceptionHandler">A delegate to invoke if an exception is thrown while publishing.</param>
@@ -231,6 +254,7 @@ public sealed class TopicPublicationBuilder<T> : IPublicationBuilder<T> where T 
         target.Subject = Subject;
         target.SubjectSet = SubjectSet;
         target.CompressionOptions = CompressionOptions;
+        target.MaximumMessageSize = MaximumMessageSize;
         target.MiddlewareConfiguration = MiddlewareConfiguration;
 
         if (ExceptionHandler is { } exceptionHandler)
@@ -293,6 +317,12 @@ public sealed class TopicPublicationBuilder<T> : IPublicationBuilder<T> where T 
                 $"{nameof(WithTopicAddress)} only applies to a topic addressed by ARN; use {nameof(TopicDestination)}.{nameof(TopicDestination.FromArn)}(...) or {nameof(WithTopicName)}.");
         }
 
+        if (MaximumMessageSize is not null)
+        {
+            throw new InvalidOperationException(
+                $"{nameof(TopicPublicationBuilder<T>)}.{nameof(WithMaximumMessageSize)} only describes a topic addressed by ARN; for a topic JustSaying owns, use {nameof(TopicDestination)}.{nameof(TopicDestination.Named)}(...) or {nameof(TopicDestination.ByConvention)}(...) with {nameof(TopicInfrastructure)}.{nameof(TopicInfrastructure.WithMaximumMessageSize)}, which also applies it to the topic.");
+        }
+
         if (TopicName is not null && _destination.Name is not null)
         {
             throw new InvalidOperationException(
@@ -322,6 +352,7 @@ public sealed class TopicPublicationBuilder<T> : IPublicationBuilder<T> where T 
         var writeConfiguration = new SnsWriteConfiguration
         {
             Encryption = _destination.Infrastructure?.Encryption,
+            MaximumMessageSize = _destination.Infrastructure?.MaximumMessageSize,
             CompressionOptions = PublicationCompression.Resolve<T>(
                 CompressionOptions,
                 bus.Config.DefaultCompressionOptions,
@@ -425,7 +456,14 @@ public sealed class TopicPublicationBuilder<T> : IPublicationBuilder<T> where T 
             => StaticAddressPublicationConfiguration.Build<T>(
                 topicArn,
                 proxy.GetAwsClientFactory(),
-                new OutboundMessageConverter(PublishDestinationType.Topic, serializer.Erase(), compressionRegistry, compressionOptions, subject, true),
+                new OutboundMessageConverter(
+                    PublishDestinationType.Topic,
+                    serializer.Erase(),
+                    compressionRegistry,
+                    compressionOptions,
+                    subject,
+                    isRawMessage: true,
+                    MaximumMessageSize ?? JustSayingConstants.DefaultSnsMaximumMessageSize),
                 loggerFactory,
                 bus,
                 exceptionHandler,

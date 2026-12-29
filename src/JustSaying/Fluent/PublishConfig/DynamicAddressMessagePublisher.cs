@@ -9,7 +9,7 @@ internal sealed class DynamicAddressMessagePublisher(
     string topicArnTemplate,
     Func<string, object, string> topicAddressCustomizer,
     Func<string, StaticAddressPublicationConfiguration> staticConfigBuilder,
-    ILoggerFactory loggerFactory) : IMessagePublisher, IMessageBatchPublisher
+    ILoggerFactory loggerFactory) : IMessagePublisher, IMessageBatchPublisher, IPreparedBatchPublisher
 {
     private readonly string _topicArnTemplate = topicArnTemplate;
     private readonly ConcurrentDictionary<string, Lazy<StaticAddressPublicationConfiguration>> _publisherConfigurationCache = new();
@@ -46,17 +46,24 @@ internal sealed class DynamicAddressMessagePublisher(
     /// <inheritdoc/>
     public async Task PublishBatchAsync<TMessage>(IEnumerable<TMessage> messages, PublishBatchMetadata metadata, CancellationToken cancellationToken) where TMessage : class
     {
-        var publisherTask = new List<Task>();
+        var batches = await PrepareBatchAsync(messages.ToList(), metadata, cancellationToken).ConfigureAwait(false);
+        await batches.SendAllAsync(batch => batch.SendAsync(cancellationToken)).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<PreparedBatch>> PrepareBatchAsync<TMessage>(IReadOnlyCollection<TMessage> messages, PublishBatchMetadata metadata, CancellationToken cancellationToken) where TMessage : class
+    {
+        var batches = new List<PreparedBatch>();
         foreach (var groupByTopic in messages.GroupBy(x => _topicAddressCustomizer(_topicArnTemplate, x)))
         {
             string topicArn = groupByTopic.Key;
             var batch = groupByTopic.ToList();
 
             var publisherConfig = _publisherConfigurationCache.GetOrAdd(topicArn, CreateLazyPublisherConfig);
-            publisherTask.Add(publisherConfig.Value.BatchPublisher.PublishBatchAsync(batch, metadata, cancellationToken));
+            batches.AddRange(await publisherConfig.Value.BatchPublisher.PrepareAsync(batch, metadata, cancellationToken).ConfigureAwait(false));
         }
 
-        await Task.WhenAll(publisherTask).ConfigureAwait(false);
+        return batches;
     }
 
     private Lazy<StaticAddressPublicationConfiguration> CreateLazyPublisherConfig(string topicArn)

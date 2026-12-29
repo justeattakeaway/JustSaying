@@ -51,6 +51,7 @@ QueueDestination.ByConvention(q => q.WithNoErrorQueue());
 | --- | --- |
 | `WithTag(key)`, `WithTag(key, value)` | Adds a tag to the topic. |
 | `WithEncryption(kmsMasterKeyId)`, `WithEncryption(ServerSideEncryption)` | Encrypts the topic with a KMS key. See [Encryption](/advanced/encryption). |
+| `WithMaximumMessageSize(bytes)` | Sets the largest message the topic accepts, from 1 KiB to 1 MiB. The SNS default is 256 KiB. See [Message size limits](/advanced/compression#message-size-limits). |
 
 ## Queue settings
 

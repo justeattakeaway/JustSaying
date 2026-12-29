@@ -538,9 +538,21 @@ c.WithMiddlewareConfiguration(m =>
 `PublishFailureReAttempts` used to retry every publish failure. v9 fails on the first attempt, with the original exception, when retrying can't help:
 
 - serialization failures (`System.Text.Json.JsonException`, `Newtonsoft.Json.JsonException`, `NotSupportedException` and `ArgumentException`, for example a type missing from a source-generated context or a `double.NaN`);
+- a message that is too large for its destination (`MessageTooLargeException`, see below);
 - an `OperationCanceledException` after the caller's cancellation token was cancelled.
 
 AWS and network failures are retried as before. This applies to single and batch publishing.
+
+## Message size limits belong to the destination
+
+v8 compression assumed that SNS and SQS both had a fixed 256 KB limit. SQS queues now accept 1 MiB by default, and SNS topics accept up to 1 MiB if their `MaximumMessageSize` attribute is raised, so v9 takes the limit from the destination: 256 KiB for a topic and 1 MiB for a queue, unless configured otherwise.
+
+- **Tell JustSaying about a limit that was changed outside it.** JustSaying doesn't read the attribute, so it would reject messages that a raised topic accepts. For a topic JustSaying owns, use `TopicDestination.Named(name, t => t.WithMaximumMessageSize(bytes))`, which also applies the limit to the topic on startup. For a topic addressed by ARN use `c.WithMaximumMessageSize(bytes)`, which only describes it. Use the same method on a queue publication for a queue with a limit *below* 1 MiB, such as one created by tooling that defaults to 256 KiB; without it, messages between the two are no longer compressed and SQS rejects them.
+- **`PublishCompressionOptions.MessageLengthThreshold` is now `int?`** and defaults to `null`, meaning 2 KiB below the destination's limit: 254 KiB for a default topic, as before, but 1,022 KiB for a queue. Set it explicitly to keep compressing smaller messages sent to queues. It no longer has to account for the limit, because a message that doesn't fit is compressed whatever the threshold.
+- **A compressed body is only used if it's smaller** than the original, including the `Content-Encoding` attribute. v8 always used it.
+- **A message that still doesn't fit throws `MessageTooLargeException`** (a `PublishException`) before anything is sent. v8 sent it, and AWS rejected it. As with a serialization failure, it isn't passed to `WithExceptionHandler`.
+- **Batches are split by combined size as well as by count.** AWS limits the size of the whole request, so v8 batches of messages that were each small enough could be rejected.
+- **Every message in a batch is converted before the first request is sent**, so one that can't be serialized or is too large fails the batch before any of that publication's messages are published. Each request is then retried on its own.
 
 ## Message identity and naming
 

@@ -37,6 +37,7 @@ config.Publications(x =>
 | --- | --- | --- |
 | Subject | `WithSubject(subject)` | `WithSubject(subject)` |
 | Compression | `WithCompression(options)`, see [Compression](../advanced/compression.md) | `WithCompression(options)` |
+| Describe the message size limit | `WithMaximumMessageSize(bytes)`, for a topic addressed by ARN, see [Message size limits](../advanced/compression.md#message-size-limits) | `WithMaximumMessageSize(bytes)` |
 | Publish exception handler | `WithExceptionHandler(handler)` | |
 | Send the body without JustSaying's wrapper | | `WithRawMessages()` |
 | Per-message destination | `WithTopicName(message => ...)`, `WithTopicAddress((arn, message) => ...)`, see [Dynamic Topics](../advanced/dynamic-topics.md) | |

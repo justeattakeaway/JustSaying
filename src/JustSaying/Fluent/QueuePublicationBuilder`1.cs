@@ -32,6 +32,8 @@ public sealed class QueuePublicationBuilder<T> : IPublicationBuilder<T> where T 
 
     private PublishCompressionOptions CompressionOptions { get; set; }
 
+    private int? MaximumMessageSize { get; set; }
+
     private bool _isRawMessage;
 
     private bool _shouldCheckQueueExistence;
@@ -119,6 +121,26 @@ public sealed class QueuePublicationBuilder<T> : IPublicationBuilder<T> where T 
     }
 
     /// <summary>
+    /// Describes the maximum size of a message the queue accepts. Only needed when the queue's
+    /// <c>MaximumMessageSize</c> attribute has been set below the SQS default of 1 MiB, which is common for queues
+    /// created by infrastructure tooling that still defaults to 256 KiB.
+    /// </summary>
+    /// <param name="maximumMessageSize">The maximum message size, in bytes.</param>
+    /// <returns>The current <see cref="QueuePublicationBuilder{T}"/>.</returns>
+    /// <remarks>
+    /// This doesn't configure the queue, whether or not JustSaying owns it. It is the limit that messages are
+    /// compressed to fit. It doesn't affect batching: SQS allows a batch to add up to 1 MiB whatever the queue's limit.
+    /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="maximumMessageSize"/> is outside the range SQS accepts, 1 KiB to 1 MiB.
+    /// </exception>
+    public QueuePublicationBuilder<T> WithMaximumMessageSize(int maximumMessageSize)
+    {
+        MaximumMessageSize = MaximumMessageSizeValidator.ValidateForQueue(maximumMessageSize);
+        return this;
+    }
+
+    /// <summary>
     /// Publishes the message body to the queue verbatim, without JustSaying's
     /// <c>{ "Message", "Subject" }</c> queue envelope.
     /// </summary>
@@ -177,6 +199,7 @@ public sealed class QueuePublicationBuilder<T> : IPublicationBuilder<T> where T 
         target.Subject = Subject;
         target.SubjectSet = SubjectSet;
         target.CompressionOptions = CompressionOptions;
+        target.MaximumMessageSize = MaximumMessageSize;
         target._isRawMessage = _isRawMessage;
         target._shouldCheckQueueExistence = _shouldCheckQueueExistence;
         target.MiddlewareConfiguration = MiddlewareConfiguration;
@@ -282,7 +305,7 @@ public sealed class QueuePublicationBuilder<T> : IPublicationBuilder<T> where T 
 
         var eventPublisher = new SqsMessagePublisher(
             sqsClient,
-            new OutboundMessageConverter(PublishDestinationType.Queue, serializer.Erase(), compressionRegistry, compressionOptions, subject, isRawMessage),
+            CreateMessageConverter(serializer, compressionRegistry, compressionOptions, subject, isRawMessage),
             loggerFactory,
             bus.MessageMetadataProvider)
         {
@@ -403,7 +426,7 @@ public sealed class QueuePublicationBuilder<T> : IPublicationBuilder<T> where T 
         var eventPublisher = new SqsMessagePublisher(
             queueAddress.QueueUrl,
             sqsClient,
-            new OutboundMessageConverter(PublishDestinationType.Queue, serializer.Erase(), compressionRegistry, compressionOptions, subject, isRawMessage),
+            CreateMessageConverter(serializer, compressionRegistry, compressionOptions, subject, isRawMessage),
             loggerFactory,
             bus.MessageMetadataProvider)
         {
@@ -431,4 +454,19 @@ public sealed class QueuePublicationBuilder<T> : IPublicationBuilder<T> where T 
             queueAddress.QueueUrl,
             typeof(T));
     }
+
+    private OutboundMessageConverter CreateMessageConverter(
+        IMessageBodySerializer<T> serializer,
+        Messaging.Compression.MessageCompressionRegistry compressionRegistry,
+        PublishCompressionOptions compressionOptions,
+        string subject,
+        bool isRawMessage)
+        => new(
+            PublishDestinationType.Queue,
+            serializer.Erase(),
+            compressionRegistry,
+            compressionOptions,
+            subject,
+            isRawMessage,
+            MaximumMessageSize ?? JustSayingConstants.DefaultSqsMaximumMessageSize);
 }

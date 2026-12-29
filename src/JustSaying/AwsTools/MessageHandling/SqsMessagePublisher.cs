@@ -15,7 +15,7 @@ internal sealed class SqsMessagePublisher(
     IAmazonSQS client,
     OutboundMessageConverter messageConverter,
     ILoggerFactory loggerFactory,
-    IMessageMetadataProvider metadataProvider = null) : IMessagePublisher, IMessageBatchPublisher
+    IMessageMetadataProvider metadataProvider = null) : IMessagePublisher, IMessageBatchPublisher, IPreparedBatchPublisher
 {
     private readonly ILogger _logger = loggerFactory.CreateLogger("JustSaying.Publish");
     private readonly IMessageMetadataProvider _metadataProvider = metadataProvider ?? DefaultMessageMetadataProvider.Instance;
@@ -165,103 +165,121 @@ internal sealed class SqsMessagePublisher(
     }
 
     /// <inheritdoc/>
-    public Task PublishBatchAsync<TMessage>(IEnumerable<TMessage> messages, PublishBatchMetadata metadata, CancellationToken cancellationToken) where TMessage : class
-        => PublishBatchObjectAsync(messages, metadata, cancellationToken);
+    public async Task PublishBatchAsync<TMessage>(IEnumerable<TMessage> messages, PublishBatchMetadata metadata, CancellationToken cancellationToken) where TMessage : class
+    {
+        var batches = await PrepareBatchAsync(messages.ToList(), metadata, cancellationToken).ConfigureAwait(false);
+        await batches.SendAllAsync(batch => batch.SendAsync(cancellationToken)).ConfigureAwait(false);
+    }
 
-    private async Task PublishBatchObjectAsync(IEnumerable<object> messages, PublishBatchMetadata metadata, CancellationToken cancellationToken)
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<PreparedBatch>> PrepareBatchAsync<TMessage>(IReadOnlyCollection<TMessage> messages, PublishBatchMetadata metadata, CancellationToken cancellationToken) where TMessage : class
     {
         EnsureQueueUrl();
 
-        int size = metadata?.BatchSize ?? JustSayingConstants.MaximumSnsBatchSize;
-        size = Math.Min(size, JustSayingConstants.MaximumSnsBatchSize);
-
         Activity.Current?.SetTag("messaging.system", "aws_sqs");
-        Activity.Current?.SetTag("messaging.destination.name", QueueUrl?.AbsoluteUri);
+        Activity.Current?.SetTag("messaging.destination.name", QueueUrl.AbsoluteUri);
 
-        foreach (var chunk in messages.Chunk(size))
+        // SQS validates the combined size of every entry in the batch, so the batch has to be packed by
+        // size as well as by count. Unlike SNS the budget is fixed: a queue's MaximumMessageSize only
+        // limits each message, it does not lower what a batch may add up to.
+        var batches = await OutboundBatchEntry.ConvertAndPackAsync(
+            messageConverter,
+            messages,
+            metadata,
+            JustSayingConstants.MaximumSqsBatchSize,
+            JustSayingConstants.MaximumSqsBatchPayloadSize,
+            cancellationToken).ConfigureAwait(false);
+
+        return batches.ConvertAll(batch => new PreparedBatch(QueueUrl.AbsoluteUri, batch.Count, token => SendBatchAsync(batch, metadata, token)));
+    }
+
+    private async Task SendBatchAsync(List<OutboundBatchEntry> batch, PublishMetadata metadata, CancellationToken cancellationToken)
+    {
+        object[] chunk = [.. batch.Select(static entry => entry.Message)];
+
+        // The request is built for each attempt, rather than once when the batch was prepared, as a binary
+        // attribute is sent as a stream that should not be relied on to be readable a second time.
+        var request = BuildSendMessageBatchRequest(batch, metadata);
+
+        SendMessageBatchResponse response;
+        try
         {
-            var request = await BuildSendMessageBatchRequestAsync(chunk, metadata);
+            response = await client.SendMessageBatchAsync(request, cancellationToken).ConfigureAwait(false);
+        }
+        catch (AmazonServiceException ex)
+        {
+            throw new PublishBatchException(
+                $"Failed to publish batch of {chunk.Length} messages to SQS. {nameof(request.QueueUrl)}: {request.QueueUrl}",
+                ex);
+        }
 
-            SendMessageBatchResponse response;
-            try
+        if (response != null)
+        {
+            using var scope = _logger.BeginScope(new Dictionary<string, string> { ["AwsRequestId"] = response.ResponseMetadata?.RequestId });
+            if (response.Successful is not null && response.Successful.Count > 0 && _logger.IsEnabled(LogLevel.Information))
             {
-                response = await client.SendMessageBatchAsync(request, cancellationToken).ConfigureAwait(false);
-            }
-            catch (AmazonServiceException ex)
-            {
-                throw new PublishBatchException(
-                    $"Failed to publish batch of {chunk.Length} messages to SQS. {nameof(request.QueueUrl)}: {request.QueueUrl}",
-                    ex);
-            }
+                _logger.LogInformation(
+                    "Published batch of {MessageCount} to {DestinationType} '{MessageDestination}'.",
+                    response.Successful.Count,
+                    "Queue",
+                    request.QueueUrl);
 
-            if (response != null)
-            {
-                using var scope = _logger.BeginScope(new Dictionary<string, string> { ["AwsRequestId"] = response.ResponseMetadata?.RequestId });
-                if (response.Successful is not null && response.Successful.Count > 0 && _logger.IsEnabled(LogLevel.Information))
+                foreach (var entry in response.Successful)
                 {
+                    var message = MessageIdentity.GetBatchEntryMessage(chunk, entry.Id);
                     _logger.LogInformation(
-                        "Published batch of {MessageCount} to {DestinationType} '{MessageDestination}'.",
-                        response.Successful.Count,
+                        "Published message {MessageId} of type {MessageType} to {DestinationType} '{MessageDestination}'.",
+                        MessageIdentity.GetBatchEntryMessageLogId(chunk, entry.Id, _metadataProvider),
+                        message?.GetType().ToReadableFullName(),
                         "Queue",
                         request.QueueUrl);
-
-                    foreach (var entry in response.Successful)
-                    {
-                        var message = MessageIdentity.GetBatchEntryMessage(chunk, entry.Id);
-                        _logger.LogInformation(
-                            "Published message {MessageId} of type {MessageType} to {DestinationType} '{MessageDestination}'.",
-                            MessageIdentity.GetBatchEntryMessageLogId(chunk, entry.Id, _metadataProvider),
-                            message?.GetType().ToReadableFullName(),
-                            "Queue",
-                            request.QueueUrl);
-                    }
                 }
+            }
 
-                if (response.Failed is not null && response.Failed.Count > 0 && _logger.IsEnabled(LogLevel.Error))
+            if (response.Failed is not null && response.Failed.Count > 0 && _logger.IsEnabled(LogLevel.Error))
+            {
+                _logger.LogError(
+                    "Failed to publish batch of {MessageCount} to {DestinationType} '{MessageDestination}'.",
+                    response.Failed.Count,
+                    "Queue",
+                    request.QueueUrl);
+
+                foreach (var entry in response.Failed)
                 {
                     _logger.LogError(
-                        "Failed to publish batch of {MessageCount} to {DestinationType} '{MessageDestination}'.",
-                        response.Failed.Count,
+                        "Failed to publish message {MessageId} (batch entry {BatchEntryId}) to {DestinationType} '{MessageDestination}' with error code: {ErrorCode} is error on BatchAPI: {IsBatchAPIError}.",
+                        MessageIdentity.GetBatchEntryMessageLogId(chunk, entry.Id, _metadataProvider),
+                        entry.Id,
                         "Queue",
-                        request.QueueUrl);
-
-                    foreach (var entry in response.Failed)
-                    {
-                        _logger.LogError(
-                            "Failed to publish message {MessageId} (batch entry {BatchEntryId}) to {DestinationType} '{MessageDestination}' with error code: {ErrorCode} is error on BatchAPI: {IsBatchAPIError}.",
-                            MessageIdentity.GetBatchEntryMessageLogId(chunk, entry.Id, _metadataProvider),
-                            entry.Id,
-                            "Queue",
-                            request.QueueUrl,
-                            entry.Code,
-                            entry.SenderFault);
-                    }
+                        request.QueueUrl,
+                        entry.Code,
+                        entry.SenderFault);
                 }
             }
+        }
 
-            if (MessageBatchResponseLogger != null)
+        if (MessageBatchResponseLogger != null)
+        {
+            var responseData = new MessageBatchResponse
             {
-                var responseData = new MessageBatchResponse
-                {
-                    SuccessfulMessageIds = response?.Successful?.Select(x => x.MessageId).ToArray(),
-                    FailedMessageIds = response?.Failed?.Select(x => MessageIdentity.GetBatchEntryMessageId(chunk, x.Id, _metadataProvider)).ToArray(),
-                    ResponseMetadata = response?.ResponseMetadata,
-                    HttpStatusCode = response?.HttpStatusCode,
-                };
+                SuccessfulMessageIds = response?.Successful?.Select(x => x.MessageId).ToArray(),
+                FailedMessageIds = response?.Failed?.Select(x => MessageIdentity.GetBatchEntryMessageId(chunk, x.Id, _metadataProvider)).ToArray(),
+                ResponseMetadata = response?.ResponseMetadata,
+                HttpStatusCode = response?.HttpStatusCode,
+            };
 
-                MessageBatchResponseLogger(responseData, chunk);
-            }
+            MessageBatchResponseLogger(responseData, chunk);
         }
     }
 
-    private async Task<SendMessageBatchRequest> BuildSendMessageBatchRequestAsync(object[] messages, PublishMetadata metadata)
+    private SendMessageBatchRequest BuildSendMessageBatchRequest(List<OutboundBatchEntry> batch, PublishMetadata metadata)
     {
-        var entries = new List<SendMessageBatchRequestEntry>(messages.Length);
+        var entries = new List<SendMessageBatchRequestEntry>(batch.Count);
         int? delaySeconds = metadata?.Delay is { } delay ? (int)delay.TotalSeconds : null;
 
-        for (int i = 0; i < messages.Length; i++)
+        for (int i = 0; i < batch.Count; i++)
         {
-            var (messageBody, attributes, _) = await messageConverter.ConvertToOutboundMessageAsync(messages[i], metadata);
+            var (messageBody, attributes, _) = batch[i].Outbound;
 
             var entry = new SendMessageBatchRequestEntry
             {

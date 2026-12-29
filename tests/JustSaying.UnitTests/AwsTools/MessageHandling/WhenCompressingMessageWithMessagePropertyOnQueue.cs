@@ -27,8 +27,8 @@ public class WhenCompressingMessageWithMessagePropertyOnQueue
     {
         // Arrange
         var serializer = new SystemTextJsonMessageBodySerializer<AlertNotification>(SystemTextJsonMessageBodySerializer.DefaultJsonSerializerOptions);
-        var original = new AlertNotification { Message = "Disk is almost full", Code = 507 };
-        var outboundConverter = new OutboundMessageConverter(PublishDestinationType.Queue, serializer.Erase(), _compressionRegistry, CompressionOptions, Subject, false);
+        var original = new AlertNotification { Message = string.Join(" ", Enumerable.Repeat("Disk is almost full", 50)), Code = 507 };
+        var outboundConverter = new OutboundMessageConverter(PublishDestinationType.Queue, serializer.Erase(), _compressionRegistry, CompressionOptions, Subject, false, JustSayingConstants.DefaultSqsMaximumMessageSize);
 
         // Act
         var outbound = await outboundConverter.ConvertToOutboundMessageAsync(original, new PublishMetadata());
@@ -56,10 +56,10 @@ public class WhenCompressingMessageWithMessagePropertyOnQueue
         var serializer = new SystemTextJsonMessageBodySerializer<StructuredAlertNotification>(SystemTextJsonMessageBodySerializer.DefaultJsonSerializerOptions);
         var original = new StructuredAlertNotification
         {
-            Message = new AlertDetail { Text = "CPU throttled", Severity = 3 },
+            Message = new AlertDetail { Text = string.Join(" ", Enumerable.Repeat("CPU throttled", 50)), Severity = 3 },
             Code = 429
         };
-        var outboundConverter = new OutboundMessageConverter(PublishDestinationType.Queue, serializer.Erase(), _compressionRegistry, CompressionOptions, Subject, false);
+        var outboundConverter = new OutboundMessageConverter(PublishDestinationType.Queue, serializer.Erase(), _compressionRegistry, CompressionOptions, Subject, false, JustSayingConstants.DefaultSqsMaximumMessageSize);
 
         // Act
         var outbound = await outboundConverter.ConvertToOutboundMessageAsync(original, new PublishMetadata());

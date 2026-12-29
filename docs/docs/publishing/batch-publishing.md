@@ -104,13 +104,19 @@ Use `PublishBatchMetadata.BatchSize` to send smaller batches.
 
 SQS also supports up to **10 messages** per batch request with automatic splitting for larger batches.
 
+### Size Limits
+
+AWS also limits the combined size of the messages in a request: to the topic's [maximum message size](../advanced/compression.md#message-size-limits) for SNS (256 KiB by default), and to 1 MiB for SQS. JustSaying splits batches to stay within that too, so ten 100 KiB messages go to a default topic in five requests.
+
+All the messages are serialized before the first request is sent. If one can't be serialized, or is too large on its own, `PublishBatchAsync` throws and none of the messages for that publication are sent.
+
 ## Error Handling
 
 Batch publishing can partially fail if some messages succeed and others fail. JustSaying handles this by:
 
 1. Attempting to publish the entire batch
-2. If any message fails, the entire batch operation throws an exception
-3. Use retry configuration to handle transient failures
+2. If a request fails, retrying that request on its own, so that messages in requests that were already accepted aren't published again
+3. If the request still fails, throwing an exception
 
 ### Retry Configuration
 
@@ -127,7 +133,7 @@ config.Messaging(x =>
 });
 ```
 
-Failures that can't succeed on a retry, such as a message that can't be serialized, aren't retried. See [Messaging Configuration](../messaging-configuration/README.md) for more retry options.
+Failures that can't succeed on a retry, such as a message that can't be serialized or is too large, aren't retried. See [Messaging Configuration](../messaging-configuration/README.md) for more retry options.
 
 ## Performance Considerations
 
@@ -141,7 +147,7 @@ Failures that can't succeed on a retry, such as a message that can't be serializ
 ### Trade-offs
 
 - **All-or-Nothing**: If one message in a batch fails, the entire batch may fail
-- **Larger Payload**: Batch requests have larger payloads that may hit size limits
+- **Larger Payload**: Large messages may need more than one request, as AWS limits the size of each
 - **Delayed Feedback**: Individual message publish status is not available immediately
 
 ## Complete Example
@@ -209,7 +215,7 @@ public class OrderService
 
 1. **Use batch publishing for bulk operations**: If you're processing multiple messages at once, always use `IMessageBatchPublisher`
 2. **Don't batch unnecessarily**: For single messages, use `IMessagePublisher` instead
-3. **Consider message size**: Ensure your batch doesn't exceed AWS payload limits (256KB for SNS)
+3. **Consider message size**: Large messages are sent in more, smaller requests, so [compressing them](../advanced/compression.md) or raising the topic's limit can reduce API calls
 4. **Handle partial failures**: Implement appropriate error handling for batch operations
 5. **Monitor batch sizes**: Track how many messages you're batching to optimize performance
 

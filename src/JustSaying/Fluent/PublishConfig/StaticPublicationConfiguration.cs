@@ -1,5 +1,6 @@
 using JustSaying.Extensions;
 using Amazon.SimpleNotificationService;
+using JustSaying.AwsTools;
 using JustSaying.AwsTools.MessageHandling;
 using JustSaying.AwsTools.QueueCreation;
 using JustSaying.Messaging;
@@ -57,7 +58,14 @@ internal sealed class StaticPublicationConfiguration(
 
         var eventPublisher = new SnsMessagePublisher(
             snsClient,
-            new OutboundMessageConverter(PublishDestinationType.Topic, serializer, bus.CompressionRegistry, compressionOptions, subject, writeConfiguration.IsRawMessage),
+            new OutboundMessageConverter(
+                PublishDestinationType.Topic,
+                serializer,
+                bus.CompressionRegistry,
+                compressionOptions,
+                subject,
+                writeConfiguration.IsRawMessage,
+                writeConfiguration.MaximumMessageSize ?? JustSayingConstants.DefaultSnsMaximumMessageSize),
             loggerFactory,
             exceptionHandler ?? writeConfiguration.HandleException,
             exceptionBatchHandler,
@@ -72,7 +80,8 @@ internal sealed class StaticPublicationConfiguration(
             snsClient,
             loggerFactory)
         {
-            Tags = tags
+            Tags = tags,
+            MaximumMessageSize = writeConfiguration.MaximumMessageSize
         };
 
         async Task EnsureTopicAsync(CancellationToken cancellationToken)
@@ -91,6 +100,8 @@ internal sealed class StaticPublicationConfiguration(
                 .ConfigureAwait(false);
 
             await ownTopic.ApplyTagsAsync(cancellationToken).ConfigureAwait(false);
+
+            await ownTopic.ApplyMaximumMessageSizeAsync(cancellationToken).ConfigureAwait(false);
         }
 
         // Publications sharing a topic (a CloudEvents registration's T and CloudEvent<T>) create it once.

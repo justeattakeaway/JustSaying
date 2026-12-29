@@ -21,6 +21,12 @@ public class SnsWriteConfiguration
     public PublishCompressionOptions CompressionOptions { get; set; }
 
     /// <summary>
+    /// Gets or sets the maximum size, in bytes, of a message the topic will accept, or
+    /// <see langword="null"/> to leave the topic's <c>MaximumMessageSize</c> attribute alone.
+    /// </summary>
+    internal int? MaximumMessageSize { get; set; }
+
+    /// <summary>
     /// Gets or sets a value indicating whether the message should be treated as a raw message.
     /// </summary>
     public bool IsRawMessage { get; set; }

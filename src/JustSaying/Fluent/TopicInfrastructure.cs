@@ -18,6 +18,8 @@ public sealed class TopicInfrastructure
 
     internal ServerSideEncryption Encryption { get; private set; }
 
+    internal int? MaximumMessageSize { get; private set; }
+
     /// <summary>
     /// Creates a tag with no value that will be assigned to the SNS topic.
     /// </summary>
@@ -43,6 +45,33 @@ public sealed class TopicInfrastructure
         }
 
         Tags[key] = value ?? string.Empty;
+        return this;
+    }
+
+    /// <summary>
+    /// Configures the maximum size of a message the topic accepts, which SNS defaults to 256 KiB and allows to be
+    /// raised to 1 MiB.
+    /// </summary>
+    /// <param name="maximumMessageSize">The maximum message size, in bytes.</param>
+    /// <returns>The current <see cref="TopicInfrastructure"/>.</returns>
+    /// <remarks>
+    /// <para>
+    /// This is applied to the topic as its <c>MaximumMessageSize</c> attribute, on creation and on later starts, and
+    /// is the limit that messages are compressed and batched to fit. When it isn't configured the attribute is left
+    /// alone, and the topic is assumed to have the SNS default.
+    /// </para>
+    /// <para>
+    /// A topic with a limit above 256 KiB supports only Amazon SQS, Amazon Data Firehose and AWS Lambda
+    /// subscriptions, and at most 100 subscriptions in total.
+    /// See https://docs.aws.amazon.com/sns/latest/dg/large-message-payloads.html.
+    /// </para>
+    /// </remarks>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="maximumMessageSize"/> is outside the range SNS accepts, 1 KiB to 1 MiB.
+    /// </exception>
+    public TopicInfrastructure WithMaximumMessageSize(int maximumMessageSize)
+    {
+        MaximumMessageSize = MaximumMessageSizeValidator.ValidateForTopic(maximumMessageSize);
         return this;
     }
 

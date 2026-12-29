@@ -31,6 +31,7 @@ Because a subscription resets undeclared settings to their defaults, removing a 
 Some settings are only ever added or changed, never removed, by either kind of registration:
 
 * **Encryption is never removed.** A destination without `WithEncryption` leaves an existing queue's or topic's KMS settings as they are; one with `WithEncryption` adds or changes them. To decrypt a queue on purpose, change it outside JustSaying.
+* **A topic's maximum message size is never reset.** A destination without `WithMaximumMessageSize` leaves the topic's limit as it is, and JustSaying assumes the SNS default of 256 KiB when publishing. One with it raises or lowers the limit to match.
 * **Tags are only added.** A tag removed from the destination stays on the resource.
 * **`WithNoErrorQueue()` doesn't delete an error queue.** It stops JustSaying creating one, but an existing redrive policy and `_error` queue are left in place.
 

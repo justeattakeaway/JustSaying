@@ -1,4 +1,5 @@
 using Amazon.SQS.Model;
+using JustSaying.AwsTools;
 using JustSaying.AwsTools.MessageHandling;
 using JustSaying.Messaging;
 using JustSaying.Messaging.Compression;
@@ -32,7 +33,8 @@ public class WhenPublishingInBatchWithFailedEntries : WhenPublishingTestBase
             new MessageCompressionRegistry(),
             new PublishCompressionOptions(),
             nameof(SimpleMessage),
-            false);
+            false,
+            JustSayingConstants.DefaultSqsMaximumMessageSize);
 
         var sqs = new SqsMessagePublisher(new Uri(Url), Sqs, messageConverter, loggerFactory)
         {
