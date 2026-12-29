@@ -16,6 +16,7 @@ internal sealed class OutboundMessageConverter : IOutboundMessageConverter
     private readonly PublishCompressionOptions _compressionOptions;
     private readonly string _subject;
     private readonly bool _isRawMessage;
+    private bool _isMaximumMessageSizeOfDestination;
 
     public OutboundMessageConverter(
         PublishDestinationType destinationType,
@@ -36,7 +37,18 @@ internal sealed class OutboundMessageConverter : IOutboundMessageConverter
     }
 
     /// <inheritdoc />
-    public int MaximumMessageSize { get; }
+    public int MaximumMessageSize { get; private set; }
+
+    /// <summary>
+    /// Replaces the configured maximum message size with the one read from the destination. This must be called
+    /// before any messages are converted.
+    /// </summary>
+    /// <param name="maximumMessageSize">The maximum size, in bytes, of a message the destination will accept.</param>
+    public void UseMaximumMessageSizeOfDestination(int maximumMessageSize)
+    {
+        MaximumMessageSize = maximumMessageSize;
+        _isMaximumMessageSizeOfDestination = true;
+    }
 
     public ValueTask<OutboundMessage> ConvertToOutboundMessageAsync(object message, PublishMetadata publishMetadata, CancellationToken cancellationToken = default)
     {
@@ -88,6 +100,11 @@ internal sealed class OutboundMessageConverter : IOutboundMessageConverter
     private string DescribeOversizedMessage(object message, int messageSize)
     {
         var description = $"The message of type '{message.GetType().ToReadableFullName()}' is {messageSize} bytes, which exceeds the maximum of {MaximumMessageSize} bytes";
+
+        if (_isMaximumMessageSizeOfDestination)
+        {
+            return $"{description} read from the {(_destinationType == PublishDestinationType.Queue ? "queue" : "topic")}. If it has been raised since, restart the application to read it again.";
+        }
 
         if (_destinationType == PublishDestinationType.Queue)
         {

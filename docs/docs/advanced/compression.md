@@ -27,7 +27,7 @@ x.WithTopic<LargeDataEvent>(TopicDestination.Named("large-data", t => t
 
 A topic with a limit above 256 KiB [only supports](https://docs.aws.amazon.com/sns/latest/dg/large-message-payloads.html) SQS, Lambda and Data Firehose subscriptions, and at most 100 of them.
 
-JustSaying doesn't read the limit of an existing topic. If a topic you publish to by ARN has been raised, say so on the publication, or JustSaying assumes 256 KiB:
+JustSaying doesn't read the limit of an existing topic unless you [ask it to](#reading-the-limit-from-aws). If a topic you publish to by ARN has been raised, say so on the publication, or JustSaying assumes 256 KiB:
 
 ```csharp
 x.WithTopicArn<LargeDataEvent>(topicArn, cfg => cfg.WithMaximumMessageSize(1024 * 1024));
@@ -40,6 +40,19 @@ Queues created by JustSaying accept 1 MiB, but some infrastructure tooling sets 
 ```csharp
 x.WithQueueArn<LargeDataEvent>(queueArn, cfg => cfg.WithMaximumMessageSize(256 * 1024));
 ```
+
+### Reading the limit from AWS
+
+If someone else manages the topic or queue, JustSaying can read its limit instead of you repeating it:
+
+```csharp
+x.WithTopicArn<LargeDataEvent>(topicArn, cfg => cfg.WithMaximumMessageSizeFromTopic());
+x.WithQueueArn<ProcessDataCommand>(queueArn, cfg => cfg.WithMaximumMessageSizeFromQueue());
+```
+
+* It needs the `sns:GetTopicAttributes` or `sqs:GetQueueAttributes` [permission](../aws-iam.md#message-size-limit-permissions). Startup fails if the limit can't be read.
+* The limit is read once, on startup, so restart the application to pick up a change. With [`WithTopicAddress`](./dynamic-topics.md#topics-addressed-by-arn), each topic's limit is read when a message is first published to it, and it's the publish that fails if it can't be read.
+* `WithMaximumMessageSizeFromTopic` is only for a topic addressed by ARN. `WithMaximumMessageSizeFromQueue` works for any queue.
 
 ## Why Compress Messages
 

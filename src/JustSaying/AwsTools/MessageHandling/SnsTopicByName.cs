@@ -68,10 +68,6 @@ public sealed class SnsTopicByName(
     /// differs from what the topic already has.
     /// </summary>
     /// <param name="cancellationToken">The cancellation token to use.</param>
-    /// <remarks>
-    /// SNS only returns the <c>MaximumMessageSize</c> attribute when it has been explicitly set; when it is
-    /// absent the topic is on the default of <see cref="JustSayingConstants.DefaultSnsMaximumMessageSize"/>.
-    /// </remarks>
     internal async Task ApplyMaximumMessageSizeAsync(CancellationToken cancellationToken)
     {
         if (MaximumMessageSize is not { } maximumMessageSize)
@@ -82,10 +78,7 @@ public sealed class SnsTopicByName(
         var attributesResponse = await client.GetTopicAttributesAsync(Arn, cancellationToken).ConfigureAwait(false);
 
         int currentMaximumMessageSize =
-            attributesResponse.Attributes.TryGetValue(JustSayingConstants.AttributeMaximumMessageSize, out var currentValue) &&
-            int.TryParse(currentValue, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed)
-                ? parsed
-                : JustSayingConstants.DefaultSnsMaximumMessageSize;
+            DestinationMaximumMessageSize.FromAttributes(attributesResponse.Attributes, JustSayingConstants.DefaultSnsMaximumMessageSize);
 
         if (currentMaximumMessageSize == maximumMessageSize)
         {

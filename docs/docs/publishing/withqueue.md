@@ -92,6 +92,10 @@ Compress large message bodies. See [Compression](../advanced/compression.md).
 
 Tell JustSaying that the queue's `MaximumMessageSize` is lower than the SQS default of 1 MiB. This doesn't change the queue. See [Message size limits](../advanced/compression.md#message-size-limits).
 
+#### `WithMaximumMessageSizeFromQueue()`
+
+Read the queue's `MaximumMessageSize` on startup, instead of describing it. This requires the `sqs:GetQueueAttributes` permission. See [Reading the limit from AWS](../advanced/compression.md#reading-the-limit-from-aws).
+
 #### `WithMiddlewareConfiguration(Action<PublishMiddlewareBuilder> middlewareConfiguration)`
 
 Configure a per-publisher middleware pipeline for this queue. When set, this takes priority over the global publish middleware. See [Publish Middleware](middleware.md) for details.

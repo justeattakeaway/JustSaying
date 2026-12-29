@@ -124,6 +124,138 @@ public class WhenPublishingLargeMessages : IntegrationTestBase
     }
 
     [Test]
+    public async Task Then_The_Maximum_Of_A_Topic_By_Arn_Can_Be_Read_From_The_Topic()
+    {
+        var topicArn = await CreateTopicWithARaisedMaximumAsync();
+        var publisher = CreatePublisher(p => p.WithTopicArn<SimpleMessage>(topicArn, c => c.WithMaximumMessageSizeFromTopic()));
+
+        await RunActionWithTimeout(async cancellationToken =>
+        {
+            await publisher.StartAsync(cancellationToken);
+            await publisher.PublishAsync(CreateLargeMessage(), cancellationToken);
+
+            var exception = await Should.ThrowAsync<MessageTooLargeException>(
+                () => publisher.PublishAsync(new SimpleMessage { Content = new string('a', OneMebibyte) }, cancellationToken));
+
+            exception.MaximumMessageSize.ShouldBe(OneMebibyte);
+            exception.Message.ShouldContain("read from the topic");
+        });
+    }
+
+    [Test]
+    public async Task Then_The_Maximum_Of_Each_Dynamically_Addressed_Topic_Is_Read()
+    {
+        var raisedTopicArn = await CreateTopicWithARaisedMaximumAsync();
+        var defaultTopicArn = (await CreateClientFactory().GetSnsClient(Region).CreateTopicAsync(
+            new CreateTopicRequest { Name = UniqueName + "-default" })).TopicArn;
+
+        var topicArn = raisedTopicArn;
+        var publisher = CreatePublisher(p => p.WithTopicArn<SimpleMessage>(
+            "arn:aws:sns:eu-west-1:123456789012:template",
+            c => c.WithTopicAddress((_, _) => topicArn).WithMaximumMessageSizeFromTopic()));
+
+        await RunActionWithTimeout(async cancellationToken =>
+        {
+            await publisher.StartAsync(cancellationToken);
+            await publisher.PublishAsync(CreateLargeMessage(), cancellationToken);
+
+            topicArn = defaultTopicArn;
+            var exception = await Should.ThrowAsync<MessageTooLargeException>(
+                () => publisher.PublishAsync(CreateLargeMessage(), cancellationToken));
+            exception.MaximumMessageSize.ShouldBe(JustSayingConstants.DefaultSnsMaximumMessageSize);
+        });
+    }
+
+    [Test]
+    public async Task Then_Both_Shapes_Of_A_CloudEvent_Use_The_Maximum_Read_From_The_Topic()
+    {
+        var topicArn = await CreateTopicWithARaisedMaximumAsync();
+        var publisher = CreatePublisher(p => p.WithCloudEventTopic<LargePayload>(
+            TopicDestination.FromArn(topicArn),
+            "com.example.large",
+            new Uri("https://example.com"),
+            c => c.WithMaximumMessageSizeFromTopic()));
+
+        await RunActionWithTimeout(async cancellationToken =>
+        {
+            await publisher.StartAsync(cancellationToken);
+
+            var payload = new LargePayload { Content = CreateLargeMessage().Content };
+            await publisher.PublishAsync(payload, cancellationToken);
+            await publisher.PublishAsync(new CloudEvent<LargePayload>(payload), cancellationToken);
+        });
+    }
+
+    [Test]
+    public async Task Then_Starting_Fails_If_The_Maximum_Cannot_Be_Read()
+    {
+        var toTopic = CreatePublisher(p => p.WithTopicArn<SimpleMessage>(
+            $"arn:aws:sns:eu-west-1:123456789012:{UniqueName}",
+            c => c.WithMaximumMessageSizeFromTopic()));
+        var toQueue = CreatePublisher(p => p.WithQueueUrl<SimpleMessage>(
+            $"https://sqs.eu-west-1.amazonaws.com/123456789012/{UniqueName}",
+            c => c.WithMaximumMessageSizeFromQueue()));
+
+        await RunActionWithTimeout(async cancellationToken =>
+        {
+            (await Should.ThrowAsync<InvalidOperationException>(() => toTopic.StartAsync(cancellationToken)))
+                .Message.ShouldContain("sns:GetTopicAttributes");
+            (await Should.ThrowAsync<InvalidOperationException>(() => toQueue.StartAsync(cancellationToken)))
+                .Message.ShouldContain("sqs:GetQueueAttributes");
+        });
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Then_The_Maximum_Of_A_Queue_Can_Be_Read_From_The_Queue(bool isOwned)
+    {
+        var queueUrl = (await CreateClientFactory().GetSqsClient(Region).CreateQueueAsync(new CreateQueueRequest
+        {
+            QueueName = UniqueName,
+            Attributes = new Dictionary<string, string> { ["MaximumMessageSize"] = "262144" },
+        })).QueueUrl;
+
+        var destination = isOwned ? QueueDestination.Named(UniqueName) : QueueDestination.FromUrl(queueUrl);
+        var publisher = CreatePublisher(p => p.WithQueue<SimpleMessage>(destination, c => c.WithMaximumMessageSizeFromQueue()));
+
+        await RunActionWithTimeout(async cancellationToken =>
+        {
+            await publisher.StartAsync(cancellationToken);
+            await publisher.PublishAsync(new SimpleMessage(), cancellationToken);
+
+            var exception = await Should.ThrowAsync<MessageTooLargeException>(
+                () => publisher.PublishAsync(CreateLargeMessage(), cancellationToken));
+
+            exception.MaximumMessageSize.ShouldBe(256 * 1024);
+            exception.Message.ShouldContain("read from the queue");
+        });
+    }
+
+    [Test]
+    public void Then_Reading_The_Maximum_Of_An_Owned_Topic_Fails_At_Build()
+    {
+        Should.Throw<InvalidOperationException>(() => CreatePublisher(p => p.WithTopic<SimpleMessage>(
+                TopicDestination.Named(UniqueName),
+                c => c.WithMaximumMessageSizeFromTopic())))
+            .Message.ShouldContain("TopicInfrastructure.WithMaximumMessageSize");
+    }
+
+    [Test]
+    public void Then_Both_Describing_And_Reading_The_Maximum_Fails_At_Build()
+    {
+        Should.Throw<InvalidOperationException>(() => CreatePublisher(p => p.WithTopicArn<SimpleMessage>(
+                "arn:aws:sns:eu-west-1:123456789012:orders",
+                c => c.WithMaximumMessageSize(OneMebibyte).WithMaximumMessageSizeFromTopic())))
+            .Message.ShouldContain("use one of them");
+
+        Should.Throw<InvalidOperationException>(() => CreatePublisher(p => p.WithQueue<SimpleMessage>(
+                QueueDestination.Named(UniqueName),
+                c => c.WithMaximumMessageSize(OneMebibyte).WithMaximumMessageSizeFromQueue())))
+            .Message.ShouldContain("use one of them");
+    }
+
+    [Test]
     public async Task Then_A_Queue_With_A_Lowered_Maximum_Rejects_The_Message()
     {
         var publisher = CreatePublisher(p => p.WithQueue<SimpleMessage>(

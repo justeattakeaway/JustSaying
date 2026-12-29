@@ -499,3 +499,5 @@ JustSaying.AwsTools.MessageHandling.MessageTooLargeException.MessageTooLargeExce
 JustSaying.Fluent.QueuePublicationBuilder<T>.WithMaximumMessageSize(int maximumMessageSize) -> JustSaying.Fluent.QueuePublicationBuilder<T>
 JustSaying.Fluent.TopicInfrastructure.WithMaximumMessageSize(int maximumMessageSize) -> JustSaying.Fluent.TopicInfrastructure
 JustSaying.Fluent.TopicPublicationBuilder<T>.WithMaximumMessageSize(int maximumMessageSize) -> JustSaying.Fluent.TopicPublicationBuilder<T>
+JustSaying.Fluent.QueuePublicationBuilder<T>.WithMaximumMessageSizeFromQueue() -> JustSaying.Fluent.QueuePublicationBuilder<T>
+JustSaying.Fluent.TopicPublicationBuilder<T>.WithMaximumMessageSizeFromTopic() -> JustSaying.Fluent.TopicPublicationBuilder<T>

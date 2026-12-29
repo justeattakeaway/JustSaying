@@ -3,7 +3,7 @@
 
 # Infrastructure on Startup
 
-When the publisher or the bus starts, JustSaying makes sure every [owned destination](/destinations/#owned-and-existing-resources) exists. An existing destination (one addressed by ARN or URL) is never created or changed: use `WithQueueExistenceCheck()` if you want startup to fail when an existing queue is missing.
+When the publisher or the bus starts, JustSaying makes sure every [owned destination](/destinations/#owned-and-existing-resources) exists. An existing destination (one addressed by ARN or URL) is never created or changed: use `WithQueueExistenceCheck()` if you want startup to fail when an existing queue is missing. Its message size limit isn't checked either, unless a publication [asks JustSaying to read it](/advanced/compression#reading-the-limit-from-aws).
 
 ## Creating a queue
 

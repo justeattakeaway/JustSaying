@@ -38,6 +38,8 @@ public sealed class QueuePublicationBuilder<T> : IPublicationBuilder<T> where T 
 
     private bool _shouldCheckQueueExistence;
 
+    private bool _readMaximumMessageSize;
+
     private Action<PublishMiddlewareBuilder> MiddlewareConfiguration { get; set; }
 
     /// <summary>
@@ -130,6 +132,7 @@ public sealed class QueuePublicationBuilder<T> : IPublicationBuilder<T> where T 
     /// <remarks>
     /// This doesn't configure the queue, whether or not JustSaying owns it. It is the limit that messages are
     /// compressed to fit. It doesn't affect batching: SQS allows a batch to add up to 1 MiB whatever the queue's limit.
+    /// Use <see cref="WithMaximumMessageSizeFromQueue"/> to read it from the queue instead.
     /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException">
     /// <paramref name="maximumMessageSize"/> is outside the range SQS accepts, 1 KiB to 1 MiB.
@@ -137,6 +140,21 @@ public sealed class QueuePublicationBuilder<T> : IPublicationBuilder<T> where T 
     public QueuePublicationBuilder<T> WithMaximumMessageSize(int maximumMessageSize)
     {
         MaximumMessageSize = MaximumMessageSizeValidator.ValidateForQueue(maximumMessageSize);
+        return this;
+    }
+
+    /// <summary>
+    /// Reads the maximum size of a message the queue accepts from its <c>MaximumMessageSize</c> attribute, instead of
+    /// assuming the SQS default of 1 MiB or describing it using <see cref="WithMaximumMessageSize(int)"/>.
+    /// </summary>
+    /// <returns>The current <see cref="QueuePublicationBuilder{T}"/>.</returns>
+    /// <remarks>
+    /// This requires the <c>sqs:GetQueueAttributes</c> permission. The attribute is read once, when the bus starts,
+    /// which fails if it can't be read.
+    /// </remarks>
+    public QueuePublicationBuilder<T> WithMaximumMessageSizeFromQueue()
+    {
+        _readMaximumMessageSize = true;
         return this;
     }
 
@@ -202,6 +220,7 @@ public sealed class QueuePublicationBuilder<T> : IPublicationBuilder<T> where T 
         target.MaximumMessageSize = MaximumMessageSize;
         target._isRawMessage = _isRawMessage;
         target._shouldCheckQueueExistence = _shouldCheckQueueExistence;
+        target._readMaximumMessageSize = _readMaximumMessageSize;
         target.MiddlewareConfiguration = MiddlewareConfiguration;
     }
 
@@ -216,6 +235,12 @@ public sealed class QueuePublicationBuilder<T> : IPublicationBuilder<T> where T 
 
         logger.LogInformation("Adding SQS publisher for message type '{MessageType}'.",
             typeof(T));
+
+        if (_readMaximumMessageSize && MaximumMessageSize is not null)
+        {
+            throw new InvalidOperationException(
+                $"The queue's maximum message size is set by both {nameof(WithMaximumMessageSize)} and {nameof(WithMaximumMessageSizeFromQueue)}; use one of them.");
+        }
 
         var config = bus.Config;
         var compressionRegistry = bus.CompressionRegistry;
@@ -303,9 +328,10 @@ public sealed class QueuePublicationBuilder<T> : IPublicationBuilder<T> where T 
         var regionEndpoint = RegionEndpoint.GetBySystemName(region);
         var sqsClient = proxy.GetAwsClientFactory().GetSqsClient(regionEndpoint);
 
+        var messageConverter = CreateMessageConverter(serializer, compressionRegistry, compressionOptions, subject, isRawMessage);
         var eventPublisher = new SqsMessagePublisher(
             sqsClient,
-            CreateMessageConverter(serializer, compressionRegistry, compressionOptions, subject, isRawMessage),
+            messageConverter,
             loggerFactory,
             bus.MessageMetadataProvider)
         {
@@ -351,9 +377,22 @@ public sealed class QueuePublicationBuilder<T> : IPublicationBuilder<T> where T 
             ? (ownQueue, EnsureQueueAsync)
             : SharedStartup.GetOrAdd($"queue:{writeConfiguration.QueueName}", ownQueue, EnsureQueueAsync);
 
+        var readMaximumMessageSize = _readMaximumMessageSize
+            ? DestinationMaximumMessageSize.CreateStartupTask(
+                messageConverter,
+                SharedStartup,
+                writeConfiguration.QueueName,
+                cancellationToken => DestinationMaximumMessageSize.ReadFromQueueAsync(sqsClient, sharedQueue.Uri, cancellationToken))
+            : null;
+
         async Task StartupTask(CancellationToken cancellationToken)
         {
             await ensureQueue(cancellationToken).ConfigureAwait(false);
+
+            if (readMaximumMessageSize is not null)
+            {
+                await readMaximumMessageSize(cancellationToken).ConfigureAwait(false);
+            }
 
             eventPublisher.QueueUrl = sharedQueue.Uri;
         }
@@ -423,10 +462,21 @@ public sealed class QueuePublicationBuilder<T> : IPublicationBuilder<T> where T 
                 : SharedStartup.GetOrAdd($"queue-exists:{queueAddress.QueueUrl.AbsoluteUri}", queue, CheckExistsAsync).Startup);
         }
 
+        var messageConverter = CreateMessageConverter(serializer, compressionRegistry, compressionOptions, subject, isRawMessage);
+
+        if (_readMaximumMessageSize)
+        {
+            bus.AddStartupTask(DestinationMaximumMessageSize.CreateStartupTask(
+                messageConverter,
+                SharedStartup,
+                queueAddress.QueueUrl.AbsoluteUri,
+                cancellationToken => DestinationMaximumMessageSize.ReadFromQueueAsync(sqsClient, queueAddress.QueueUrl, cancellationToken)));
+        }
+
         var eventPublisher = new SqsMessagePublisher(
             queueAddress.QueueUrl,
             sqsClient,
-            CreateMessageConverter(serializer, compressionRegistry, compressionOptions, subject, isRawMessage),
+            messageConverter,
             loggerFactory,
             bus.MessageMetadataProvider)
         {

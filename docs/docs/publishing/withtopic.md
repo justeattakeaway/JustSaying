@@ -100,6 +100,10 @@ Compress large message bodies. See [Compression](../advanced/compression.md).
 
 Tell JustSaying that a topic addressed by ARN has a `MaximumMessageSize` other than the SNS default of 256 KiB. For a topic JustSaying creates, use `WithMaximumMessageSize` on the `TopicDestination` instead, which also configures the topic. See [Message size limits](../advanced/compression.md#message-size-limits).
 
+#### `WithMaximumMessageSizeFromTopic()`
+
+Read the `MaximumMessageSize` of a topic addressed by ARN on startup, instead of describing it. This requires the `sns:GetTopicAttributes` permission. See [Reading the limit from AWS](../advanced/compression.md#reading-the-limit-from-aws).
+
 #### `WithExceptionHandler(Func<Exception, T, bool> handler)`
 
 Handle a publish failure yourself. Return `true` to mark the exception as handled, or `false` to rethrow it. A second overload, `Func<Exception, IReadOnlyCollection<T>, bool>`, handles batch publish failures.

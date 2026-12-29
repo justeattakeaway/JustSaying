@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using JustSaying.Extensions;
 using JustSaying.Messaging;
 using JustSaying.Messaging.Interrogation;
 using Microsoft.Extensions.Logging;
@@ -12,7 +13,7 @@ internal sealed class DynamicAddressMessagePublisher(
     ILoggerFactory loggerFactory) : IMessagePublisher, IMessageBatchPublisher, IPreparedBatchPublisher
 {
     private readonly string _topicArnTemplate = topicArnTemplate;
-    private readonly ConcurrentDictionary<string, Lazy<StaticAddressPublicationConfiguration>> _publisherConfigurationCache = new();
+    private readonly ConcurrentDictionary<string, Lazy<Task<StaticAddressPublicationConfiguration>>> _publisherConfigurationCache = new();
     private readonly ILogger<DynamicMessagePublisher> _logger = loggerFactory.CreateLogger<DynamicMessagePublisher>();
     private readonly Func<string, object, string> _topicAddressCustomizer = topicAddressCustomizer;
     private readonly Func<string, StaticAddressPublicationConfiguration> _staticConfigBuilder = staticConfigBuilder;
@@ -20,7 +21,10 @@ internal sealed class DynamicAddressMessagePublisher(
     /// <inheritdoc/>
     public InterrogationResult Interrogate()
     {
-        var publishers = _publisherConfigurationCache.Keys.OrderBy(x => x).ToDictionary(x => x, x => _publisherConfigurationCache[x].Value.Publisher.Interrogate());
+        var publishers = _publisherConfigurationCache
+            .Where(x => x.Value.Value.Status == TaskStatus.RanToCompletion)
+            .OrderBy(x => x.Key)
+            .ToDictionary(x => x.Key, x => x.Value.Value.Result.Publisher.Interrogate());
 
         return new InterrogationResult(new
         {
@@ -35,8 +39,8 @@ internal sealed class DynamicAddressMessagePublisher(
     public async Task PublishAsync<TMessage>(TMessage message, PublishMetadata metadata, CancellationToken cancellationToken) where TMessage : class
     {
         string topicArn = _topicAddressCustomizer(_topicArnTemplate, message);
-        var publisherConfig = _publisherConfigurationCache.GetOrAdd(topicArn, CreateLazyPublisherConfig);
-        await publisherConfig.Value.Publisher.PublishAsync(message, metadata, cancellationToken);
+        var publisherConfig = await GetPublisherConfigAsync(topicArn, cancellationToken).ConfigureAwait(false);
+        await publisherConfig.Publisher.PublishAsync(message, metadata, cancellationToken);
     }
 
     /// <inheritdoc/>
@@ -59,17 +63,44 @@ internal sealed class DynamicAddressMessagePublisher(
             string topicArn = groupByTopic.Key;
             var batch = groupByTopic.ToList();
 
-            var publisherConfig = _publisherConfigurationCache.GetOrAdd(topicArn, CreateLazyPublisherConfig);
-            batches.AddRange(await publisherConfig.Value.BatchPublisher.PrepareAsync(batch, metadata, cancellationToken).ConfigureAwait(false));
+            var publisherConfig = await GetPublisherConfigAsync(topicArn, cancellationToken).ConfigureAwait(false);
+            batches.AddRange(await publisherConfig.BatchPublisher.PrepareAsync(batch, metadata, cancellationToken).ConfigureAwait(false));
         }
 
         return batches;
     }
 
-    private Lazy<StaticAddressPublicationConfiguration> CreateLazyPublisherConfig(string topicArn)
-        => new(() =>
+    private async Task<StaticAddressPublicationConfiguration> GetPublisherConfigAsync(string topicArn, CancellationToken cancellationToken)
+    {
+        var lazyConfig = _publisherConfigurationCache.GetOrAdd(topicArn, CreateLazyPublisherConfig);
+        var configTask = lazyConfig.Value;
+
+        try
+        {
+            // The initialization is shared by every publish to this topic, so it is not tied to
+            // this caller's token; the caller can still stop waiting for it.
+            return await configTask.WithCancellation(cancellationToken).ConfigureAwait(false);
+        }
+        catch when (configTask.IsFaulted || configTask.IsCanceled)
+        {
+            // Don't cache a failed initialization, so that the next publish tries again.
+            ((ICollection<KeyValuePair<string, Lazy<Task<StaticAddressPublicationConfiguration>>>>)_publisherConfigurationCache)
+                .Remove(new KeyValuePair<string, Lazy<Task<StaticAddressPublicationConfiguration>>>(topicArn, lazyConfig));
+            throw;
+        }
+    }
+
+    private Lazy<Task<StaticAddressPublicationConfiguration>> CreateLazyPublisherConfig(string topicArn)
+        => new(async () =>
         {
             _logger.LogDebug("Publisher configuration for topic {TopicArn} not found. Creating new configuration", topicArn);
-            return _staticConfigBuilder(topicArn);
+            var config = _staticConfigBuilder(topicArn);
+
+            if (config.StartupTask is { } startupTask)
+            {
+                await startupTask(CancellationToken.None).ConfigureAwait(false);
+            }
+
+            return config;
         });
 }

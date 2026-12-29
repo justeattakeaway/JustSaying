@@ -34,6 +34,8 @@ public sealed class TopicPublicationBuilder<T> : IPublicationBuilder<T> where T 
 
     private int? MaximumMessageSize { get; set; }
 
+    private bool ReadMaximumMessageSize { get; set; }
+
     private Func<Exception, T, bool> ExceptionHandler { get; set; }
 
     private Func<Exception, IReadOnlyCollection<T>, bool> ExceptionBatchHandler { get; set; }
@@ -191,8 +193,9 @@ public sealed class TopicPublicationBuilder<T> : IPublicationBuilder<T> where T 
     /// <param name="maximumMessageSize">The maximum message size, in bytes.</param>
     /// <returns>The current <see cref="TopicPublicationBuilder{T}"/>.</returns>
     /// <remarks>
-    /// JustSaying doesn't read or change the attributes of a topic it doesn't own, so this doesn't configure the
-    /// topic. It is the limit that messages are compressed and batched to fit. For a topic JustSaying owns, use
+    /// JustSaying doesn't change the attributes of a topic it doesn't own, so this doesn't configure the topic. It
+    /// is the limit that messages are compressed and batched to fit. Use <see cref="WithMaximumMessageSizeFromTopic"/>
+    /// to read it from the topic instead. For a topic JustSaying owns, use
     /// <see cref="TopicInfrastructure.WithMaximumMessageSize(int)"/>, which also applies it to the topic.
     /// </remarks>
     /// <exception cref="ArgumentOutOfRangeException">
@@ -201,6 +204,23 @@ public sealed class TopicPublicationBuilder<T> : IPublicationBuilder<T> where T 
     public TopicPublicationBuilder<T> WithMaximumMessageSize(int maximumMessageSize)
     {
         MaximumMessageSize = MaximumMessageSizeValidator.ValidateForTopic(maximumMessageSize);
+        return this;
+    }
+
+    /// <summary>
+    /// Reads the maximum size of a message that a topic addressed by ARN
+    /// (<see cref="TopicDestination.FromArn(string)"/>) accepts from its <c>MaximumMessageSize</c> attribute, instead
+    /// of assuming the SNS default of 256 KiB or describing it using <see cref="WithMaximumMessageSize(int)"/>.
+    /// </summary>
+    /// <returns>The current <see cref="TopicPublicationBuilder{T}"/>.</returns>
+    /// <remarks>
+    /// This requires the <c>sns:GetTopicAttributes</c> permission. The attribute is read once, when the bus starts,
+    /// which fails if it can't be read. When <see cref="WithTopicAddress"/> is used, it is read for each topic when a
+    /// message is first published to it.
+    /// </remarks>
+    public TopicPublicationBuilder<T> WithMaximumMessageSizeFromTopic()
+    {
+        ReadMaximumMessageSize = true;
         return this;
     }
 
@@ -255,6 +275,7 @@ public sealed class TopicPublicationBuilder<T> : IPublicationBuilder<T> where T 
         target.SubjectSet = SubjectSet;
         target.CompressionOptions = CompressionOptions;
         target.MaximumMessageSize = MaximumMessageSize;
+        target.ReadMaximumMessageSize = ReadMaximumMessageSize;
         target.MiddlewareConfiguration = MiddlewareConfiguration;
 
         if (ExceptionHandler is { } exceptionHandler)
@@ -321,6 +342,12 @@ public sealed class TopicPublicationBuilder<T> : IPublicationBuilder<T> where T 
         {
             throw new InvalidOperationException(
                 $"{nameof(TopicPublicationBuilder<T>)}.{nameof(WithMaximumMessageSize)} only describes a topic addressed by ARN; for a topic JustSaying owns, use {nameof(TopicDestination)}.{nameof(TopicDestination.Named)}(...) or {nameof(TopicDestination.ByConvention)}(...) with {nameof(TopicInfrastructure)}.{nameof(TopicInfrastructure.WithMaximumMessageSize)}, which also applies it to the topic.");
+        }
+
+        if (ReadMaximumMessageSize)
+        {
+            throw new InvalidOperationException(
+                $"{nameof(WithMaximumMessageSizeFromTopic)} only applies to a topic addressed by ARN; for a topic JustSaying owns, configure its maximum message size using {nameof(TopicInfrastructure)}.{nameof(TopicInfrastructure.WithMaximumMessageSize)}.");
         }
 
         if (TopicName is not null && _destination.Name is not null)
@@ -431,6 +458,12 @@ public sealed class TopicPublicationBuilder<T> : IPublicationBuilder<T> where T 
                 $"A topic addressed by ARN cannot also be named; remove the {nameof(WithTopicName)} call.");
         }
 
+        if (ReadMaximumMessageSize && MaximumMessageSize is not null)
+        {
+            throw new InvalidOperationException(
+                $"The topic's maximum message size is set by both {nameof(WithMaximumMessageSize)} and {nameof(WithMaximumMessageSizeFromTopic)}; use one of them.");
+        }
+
         var arn = Arn.Parse(_destination.Address.TopicArn);
 
         var compressionRegistry = bus.CompressionRegistry;
@@ -467,11 +500,25 @@ public sealed class TopicPublicationBuilder<T> : IPublicationBuilder<T> where T 
                 loggerFactory,
                 bus,
                 exceptionHandler,
-                exceptionBatchHandler);
+                exceptionBatchHandler,
+                ReadMaximumMessageSize,
+                SharedStartup);
 
-        ITopicAddressPublisher publisherConfig = TopicAddressCustomizer != null
-            ? DynamicAddressPublicationConfiguration.Build<T>(_destination.Address.TopicArn, (topicArn, message) => TopicAddressCustomizer(topicArn, (T)message), BuildConfiguration, loggerFactory)
-            : BuildConfiguration(_destination.Address.TopicArn);
+        ITopicAddressPublisher publisherConfig;
+        if (TopicAddressCustomizer != null)
+        {
+            publisherConfig = DynamicAddressPublicationConfiguration.Build<T>(_destination.Address.TopicArn, (topicArn, message) => TopicAddressCustomizer(topicArn, (T)message), BuildConfiguration, loggerFactory);
+        }
+        else
+        {
+            var staticConfig = BuildConfiguration(_destination.Address.TopicArn);
+            if (staticConfig.StartupTask is { } startupTask)
+            {
+                bus.AddStartupTask(startupTask);
+            }
+
+            publisherConfig = staticConfig;
+        }
 
         bus.AddMessagePublisher<T>(publisherConfig.Publisher);
         bus.AddMessageBatchPublisher<T>(publisherConfig.BatchPublisher);
