@@ -21,7 +21,7 @@ internal class SqsQueueReader
 
     internal Uri Uri => _sqsQueue.Uri;
 
-    internal IQueueMessageContext ToMessageContext(Message message)
+    internal QueueMessageContext ToMessageContext(Message message)
     {
         return new QueueMessageContext(message, this, _messageConverter);
     }

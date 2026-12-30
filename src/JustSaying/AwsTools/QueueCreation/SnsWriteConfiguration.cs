@@ -21,6 +21,12 @@ public class SnsWriteConfiguration
     public PublishCompressionOptions CompressionOptions { get; set; }
 
     /// <summary>
+    /// Gets or sets the maximum size, in bytes, of a message the topic will accept, or
+    /// <see langword="null"/> to leave the topic's <c>MaximumMessageSize</c> attribute alone.
+    /// </summary>
+    internal int? MaximumMessageSize { get; set; }
+
+    /// <summary>
     /// Gets or sets a value indicating whether the message should be treated as a raw message.
     /// </summary>
     public bool IsRawMessage { get; set; }
@@ -49,6 +55,6 @@ public class SnsWriteConfiguration
     /// <remarks>
     /// This is an extension point enabling custom error handling, including the ability to handle raised exceptions.
     /// </remarks>
-    /// <returns>A function that takes an Exception and a Message as parameters and returns a boolean indicating whether the exception has been handled.</returns>
-    public Func<Exception, Message, bool> HandleException { get; set; }
+    /// <returns>A function that takes an Exception and a message as parameters and returns a boolean indicating whether the exception has been handled.</returns>
+    public Func<Exception, object, bool> HandleException { get; set; }
 }

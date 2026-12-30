@@ -7,7 +7,7 @@ namespace JustSaying.Messaging.Channels.Dispatch;
 internal sealed class TokenBucketRateLimiter : IRateLimiter
 {
     private readonly SemaphoreSlim _semaphore;
-    private readonly Timer _replenishTimer;
+    private readonly ITimer _replenishTimer;
     private readonly int _maxTokens;
     private int _disposed;
     private int _replenishing;
@@ -17,7 +17,7 @@ internal sealed class TokenBucketRateLimiter : IRateLimiter
     /// </summary>
     /// <param name="maxPerSecond">The maximum number of tokens available per second. Must be greater than zero.</param>
     public TokenBucketRateLimiter(int maxPerSecond)
-        : this(maxPerSecond, TimeSpan.FromSeconds(1))
+        : this(maxPerSecond, TimeSpan.FromSeconds(1), TimeProvider.System)
     {
     }
 
@@ -27,15 +27,26 @@ internal sealed class TokenBucketRateLimiter : IRateLimiter
     /// tests can drive <see cref="Replenish"/> deterministically.
     /// </summary>
     internal TokenBucketRateLimiter(int maxPerSecond, TimeSpan replenishPeriod)
+        : this(maxPerSecond, replenishPeriod, TimeProvider.System)
+    {
+    }
+
+    /// <summary>
+    /// Creates a new <see cref="TokenBucketRateLimiter"/> that replenishes on the given period of
+    /// <paramref name="timeProvider"/>'s clock.
+    /// </summary>
+    internal TokenBucketRateLimiter(int maxPerSecond, TimeSpan replenishPeriod, TimeProvider timeProvider)
     {
         if (maxPerSecond <= 0)
         {
             throw new ArgumentOutOfRangeException(nameof(maxPerSecond), maxPerSecond, "Value must be greater than zero.");
         }
 
+        if (timeProvider == null) throw new ArgumentNullException(nameof(timeProvider));
+
         _maxTokens = maxPerSecond;
         _semaphore = new SemaphoreSlim(maxPerSecond, maxPerSecond);
-        _replenishTimer = new Timer(_ => Replenish(), null, replenishPeriod, replenishPeriod);
+        _replenishTimer = timeProvider.CreateTimer(_ => Replenish(), null, replenishPeriod, replenishPeriod);
     }
 
     /// <summary>

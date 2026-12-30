@@ -1,62 +1,91 @@
-using System.Runtime.CompilerServices;
+using System.Threading.Channels;
 using JustSaying.AwsTools.MessageHandling.Dispatch;
 using JustSaying.Messaging.Channels.Context;
 using JustSaying.Messaging.Channels.Dispatch;
-using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
 using NSubstitute;
+using SQSMessage = Amazon.SQS.Model.Message;
 
 namespace JustSaying.UnitTests.Messaging.Channels.Dispatch;
 
 public class MultiplexerSubscriberTests
 {
     [Test]
-    public async Task KeepsDispatchingAfterADispatchThrows()
+    public async Task A_Message_That_Fails_To_Dispatch_Does_Not_Stop_The_Subscriber()
     {
-        var messages = Enumerable.Range(0, 3).Select(_ => Substitute.For<IQueueMessageContext>()).ToList();
-        var dispatched = new List<IQueueMessageContext>();
-        var dispatcher = Substitute.For<IMessageDispatcher>();
-        dispatcher.DispatchMessageAsync(Arg.Any<IQueueMessageContext>(), Arg.Any<CancellationToken>())
-            .Returns(call =>
-            {
-                var message = call.Arg<IQueueMessageContext>();
-                dispatched.Add(message);
-                return message == messages[0]
-                    ? Task.FromException(new InvalidOperationException("Simulated failure, e.g. DeleteMessage threw"))
-                    : Task.CompletedTask;
-            });
+        // Arrange
+        var dispatched = new List<string>();
+        var dispatcher = new ThrowingDispatcher("poison", dispatched);
+        var logger = new FakeLogger<MultiplexerSubscriber>();
+        var subscriber = new MultiplexerSubscriber(dispatcher, "subscriber-1", logger);
 
-        var subscriber = new MultiplexerSubscriber(dispatcher, "test-subscriber", NullLogger<MultiplexerSubscriber>.Instance);
-        subscriber.Subscribe(ToAsyncEnumerable(messages));
+        var channel = Channel.CreateUnbounded<IQueueMessageContext>();
+        await channel.Writer.WriteAsync(CreateContext("first"));
+        await channel.Writer.WriteAsync(CreateContext("poison"));
+        await channel.Writer.WriteAsync(CreateContext("last"));
+        channel.Writer.Complete();
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await subscriber.RunAsync(cts.Token);
+        subscriber.Subscribe(channel.Reader.ReadAllAsync());
 
-        dispatched.ShouldBe(messages);
+        // Act
+        await subscriber.RunAsync(CancellationToken.None);
+
+        // Assert
+        dispatched.ShouldBe(["first", "poison", "last"]);
+
+        var error = logger.Collector.GetSnapshot().Where(r => r.Level >= LogLevel.Warning).ShouldHaveSingleItem();
+        error.Level.ShouldBe(LogLevel.Error);
+        error.Exception.ShouldBeOfType<InvalidOperationException>();
+        error.Message.ShouldContain("'poison'");
     }
 
     [Test]
-    public async Task StopsWhenCancelled()
+    public async Task Cancellation_Still_Stops_The_Subscriber()
     {
+        // Arrange
+        using var cts = new CancellationTokenSource();
         var dispatcher = Substitute.For<IMessageDispatcher>();
         dispatcher.DispatchMessageAsync(Arg.Any<IQueueMessageContext>(), Arg.Any<CancellationToken>())
-            .Returns(call => Task.Delay(Timeout.Infinite, call.Arg<CancellationToken>()));
+            .Returns(_ =>
+            {
+                cts.Cancel();
+                throw new OperationCanceledException(cts.Token);
+            });
 
-        var subscriber = new MultiplexerSubscriber(dispatcher, "test-subscriber", NullLogger<MultiplexerSubscriber>.Instance);
-        subscriber.Subscribe(ToAsyncEnumerable([Substitute.For<IQueueMessageContext>()]));
+        var subscriber = new MultiplexerSubscriber(dispatcher, "subscriber-1", new FakeLogger<MultiplexerSubscriber>());
 
-        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+        var channel = Channel.CreateUnbounded<IQueueMessageContext>();
+        await channel.Writer.WriteAsync(CreateContext("first"));
+        await channel.Writer.WriteAsync(CreateContext("second"));
+
+        subscriber.Subscribe(channel.Reader.ReadAllAsync());
+
+        // Act and Assert
         await Should.ThrowAsync<OperationCanceledException>(() => subscriber.RunAsync(cts.Token));
+        await dispatcher.Received(1).DispatchMessageAsync(Arg.Any<IQueueMessageContext>(), Arg.Any<CancellationToken>());
     }
 
-    private static async IAsyncEnumerable<IQueueMessageContext> ToAsyncEnumerable(
-        IEnumerable<IQueueMessageContext> messages,
-        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    private static IQueueMessageContext CreateContext(string messageId)
     {
-        foreach (var message in messages)
+        var context = Substitute.For<IQueueMessageContext>();
+        context.Message.Returns(new SQSMessage { MessageId = messageId });
+        context.QueueName.Returns("test-queue");
+        return context;
+    }
+
+    private sealed class ThrowingDispatcher(string poisonMessageId, List<string> dispatched) : IMessageDispatcher
+    {
+        public Task DispatchMessageAsync(IQueueMessageContext messageContext, CancellationToken cancellationToken)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            await Task.Yield();
-            yield return message;
+            dispatched.Add(messageContext.Message.MessageId);
+
+            if (messageContext.Message.MessageId == poisonMessageId)
+            {
+                throw new InvalidOperationException("Dispatch failed.");
+            }
+
+            return Task.CompletedTask;
         }
     }
 }

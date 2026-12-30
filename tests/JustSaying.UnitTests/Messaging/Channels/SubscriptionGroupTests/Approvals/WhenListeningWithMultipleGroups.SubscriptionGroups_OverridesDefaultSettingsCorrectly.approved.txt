@@ -4,13 +4,15 @@
       "Name": "queueA",
       "ConcurrencyLimit": 1,
       "ConcurrencyLimitType": "InFlightMessages",
+      "VisibilityRenewal": true,
+      "MaxVisibilityRenewal": "00:05:00",
       "Multiplexer": {
-        "ChannelCapacity": 30,
+        "ChannelCapacity": 1,
         "ReaderCount": 1
       },
       "ReceiveBuffers": [
         {
-          "BufferSize": 20,
+          "BufferSize": 5,
           "QueueName": "EC159934-A30E-45B0-9186-78853F7D3BED",
           "Region": "fake-region",
           "Prefetch": 5
@@ -21,8 +23,10 @@
       "Name": "queueB",
       "ConcurrencyLimit": 8,
       "ConcurrencyLimitType": "InFlightMessages",
+      "VisibilityRenewal": true,
+      "MaxVisibilityRenewal": "00:15:00",
       "Multiplexer": {
-        "ChannelCapacity": 100,
+        "ChannelCapacity": 8,
         "ReaderCount": 1
       },
       "ReceiveBuffers": [

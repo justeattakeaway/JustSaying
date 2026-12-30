@@ -5,17 +5,66 @@
 
 Message compression reduces the size of message bodies before publishing, lowering AWS costs and improving throughput. JustSaying supports Gzip compression with Base64 encoding.
 
+## Message size limits
+
+SNS and SQS both support messages of up to 1 MiB, but SNS only does so for a topic that opts in:
+
+| Destination | Maximum message size |
+| --- | --- |
+| SNS topic | 256 KiB, unless its `MaximumMessageSize` attribute is raised, to at most 1 MiB |
+| SQS queue | 1 MiB, unless its `MaximumMessageSize` attribute is lowered |
+
+The limit covers the message body and its attributes. JustSaying uses the destination's limit to decide when to compress and how to [split batches](../publishing/batch-publishing.md#aws-batch-limits). A message that's still too large after any compression throws a `MessageTooLargeException` without being sent.
+
+### Raising a topic's limit
+
+For a topic JustSaying creates, set the limit on its [destination](/destinations/). JustSaying applies it to the topic on startup:
+
+```csharp
+x.WithTopic<LargeDataEvent>(TopicDestination.Named("large-data", t => t
+    .WithMaximumMessageSize(1024 * 1024)));
+```
+
+A topic with a limit above 256 KiB [only supports](https://docs.aws.amazon.com/sns/latest/dg/large-message-payloads.html) SQS, Lambda and Data Firehose subscriptions, and at most 100 of them.
+
+JustSaying doesn't read the limit of an existing topic unless you [ask it to](#reading-the-limit-from-aws). If a topic you publish to by ARN has been raised, say so on the publication, or JustSaying assumes 256 KiB:
+
+```csharp
+x.WithTopicArn<LargeDataEvent>(topicArn, cfg => cfg.WithMaximumMessageSize(1024 * 1024));
+```
+
+### Queues with a lower limit
+
+Queues created by JustSaying accept 1 MiB, but some infrastructure tooling sets a lower limit: Terraform's `max_message_size` defaults to 256 KiB, for example. Describe a queue like that on the publication. This doesn't change the queue, whether it's owned or existing:
+
+```csharp
+x.WithQueueArn<LargeDataEvent>(queueArn, cfg => cfg.WithMaximumMessageSize(256 * 1024));
+```
+
+### Reading the limit from AWS
+
+If someone else manages the topic or queue, JustSaying can read its limit instead of you repeating it:
+
+```csharp
+x.WithTopicArn<LargeDataEvent>(topicArn, cfg => cfg.WithMaximumMessageSizeFromTopic());
+x.WithQueueArn<ProcessDataCommand>(queueArn, cfg => cfg.WithMaximumMessageSizeFromQueue());
+```
+
+* It needs the `sns:GetTopicAttributes` or `sqs:GetQueueAttributes` [permission](../aws-iam.md#message-size-limit-permissions). Startup fails if the limit can't be read.
+* The limit is read once, on startup, so restart the application to pick up a change. With [`WithTopicAddress`](./dynamic-topics.md#topics-addressed-by-arn), each topic's limit is read when a message is first published to it, and it's the publish that fails if it can't be read.
+* `WithMaximumMessageSizeFromTopic` is only for a topic addressed by ARN. `WithMaximumMessageSizeFromQueue` works for any queue.
+
 ## Why Compress Messages
 
 Compress messages when:
 - Message bodies frequently exceed 100KB
 - You want to reduce AWS SNS/SQS costs
 - Network bandwidth is a concern
-- You're approaching the 256KB SNS message size limit
+- You're approaching the destination's [message size limit](#message-size-limits)
 
 ## Configuration
 
-Configure compression using `WithWriteConfiguration` on topic or queue publications:
+Configure compression using `WithCompression` on topic or queue publications:
 
 ```csharp
 services.AddJustSaying(config =>
@@ -26,18 +75,17 @@ services.AddJustSaying(config =>
     {
         x.WithTopic<LargeDataEvent>(cfg =>
         {
-            cfg.WithWriteConfiguration(w =>
+            cfg.WithCompression(new PublishCompressionOptions
             {
-                w.CompressionOptions = new PublishCompressionOptions
-                {
-                    CompressionEncoding = ContentEncodings.GzipBase64,
-                    MessageLengthThreshold = 100_000 // Compress if > 100KB
-                };
+                CompressionEncoding = ContentEncodings.GzipBase64,
+                MessageLengthThreshold = 100_000 // Compress if > 100KB
             });
         });
     });
 });
 ```
+
+[CloudEvents](/cloudevents/) publications are never compressed, because consumers that don't use JustSaying couldn't read them. Configuring compression on one throws when the bus is built.
 
 ## Compression Options
 
@@ -46,10 +94,10 @@ services.AddJustSaying(config =>
 Specifies the compression algorithm. Currently, only `ContentEncodings.GzipBase64` is supported:
 
 ```csharp
-w.CompressionOptions = new PublishCompressionOptions
+cfg.WithCompression(new PublishCompressionOptions
 {
     CompressionEncoding = ContentEncodings.GzipBase64
-};
+});
 ```
 
 This uses Gzip compression with Base64 encoding for safe transport through SNS/SQS.
@@ -59,21 +107,25 @@ This uses Gzip compression with Base64 encoding for safe transport through SNS/S
 Specifies the minimum message size \(in bytes\) before compression is applied. Messages smaller than this threshold are not compressed.
 
 ```csharp
-w.CompressionOptions = new PublishCompressionOptions
+cfg.WithCompression(new PublishCompressionOptions
 {
     CompressionEncoding = ContentEncodings.GzipBase64,
     MessageLengthThreshold = 50_000 // Only compress messages > 50KB
-};
+});
 ```
+
+By default the threshold is 2 KiB below the destination's [limit](#message-size-limits): 254 KiB for a topic with the default limit, and 1,022 KiB for a queue or a topic raised to 1 MiB. So default compression options can be shared by topics and queues.
 
 **Recommended Thresholds**:
 - `50_000` (50KB) - Aggressive compression for cost savings
 - `100_000` (100KB) - Balanced approach for large messages
-- `200_000` (200KB) - Only compress near SNS limit (256KB)
+- Not set - Only compress messages that are close to the limit
+
+The threshold only decides when compressing is worthwhile. A message that's too large for the destination is compressed even if it's below the threshold, and a message that compressing would make larger is sent uncompressed.
 
 ## How It Works
 
-1. **Publisher**: JustSaying compresses the message body if it exceeds the threshold
+1. **Publisher**: JustSaying compresses the message body if the message reaches the threshold or is too large for the destination, and compressing makes it smaller
 2. **Message Attributes**: A `Content-Encoding` attribute is added indicating the compression type
 3. **Subscriber**: JustSaying automatically detects the compression and decompresses the message
 4. **Transparency**: Handlers receive the decompressed message automatically
@@ -87,13 +139,10 @@ config.Publications(x =>
 {
     x.WithTopic<OrderDetailsEvent>(cfg =>
     {
-        cfg.WithWriteConfiguration(w =>
+        cfg.WithCompression(new PublishCompressionOptions
         {
-            w.CompressionOptions = new PublishCompressionOptions
-            {
-                CompressionEncoding = ContentEncodings.GzipBase64,
-                MessageLengthThreshold = 100_000
-            };
+            CompressionEncoding = ContentEncodings.GzipBase64,
+            MessageLengthThreshold = 100_000
         });
     });
 });
@@ -134,7 +183,7 @@ public class OrderDetailsEventHandler : IHandlerAsync<OrderDetailsEvent>
 
 - **Reduced AWS Costs**: Smaller messages mean lower data transfer and storage costs
 - **Higher Throughput**: More messages can fit within AWS limits
-- **Avoid Size Limits**: Compress large messages to stay under the 256KB SNS limit
+- **Avoid Size Limits**: Compress large messages to stay under the destination's limit
 
 ### Trade-offs
 
@@ -197,11 +246,12 @@ Check your `MessageLengthThreshold` setting. Lower thresholds cause more message
 ### Compression not working
 
 Verify:
-1. `CompressionOptions` is configured on the publication
-2. Message size exceeds `MessageLengthThreshold`
-3. Both publisher and subscriber are using compatible JustSaying versions
+1. `WithCompression` is configured on the publication
+2. Message size reaches `MessageLengthThreshold`, which is close to 1 MiB for a queue if it isn't set
+3. Compressing the message makes it smaller, which it may not for a small or already compressed body
+4. Both publisher and subscriber are using compatible JustSaying versions
 
 ## See Also
 
-- [Write Configuration](../publishing/write-configuration.md) - Complete write configuration options
+- [Publication Settings](../publishing/write-configuration.md) - All publish-time settings
 - [Publications Configuration](../publishing/configuration.md) - Basic publication setup

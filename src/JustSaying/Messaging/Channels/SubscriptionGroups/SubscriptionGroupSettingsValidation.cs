@@ -54,6 +54,16 @@ public static class SubscriptionGroupSettingsValidation
             throw new InvalidOperationException($"{nameof(settings.MultiplexerCapacity)} cannot be negative.");
         }
 
+        if (settings.MaxVisibilityRenewal <= TimeSpan.Zero)
+        {
+            throw new InvalidOperationException($"{nameof(settings.MaxVisibilityRenewal)} must be positive.");
+        }
+
+        if (settings.MaxVisibilityRenewal > TimeSpan.FromHours(12))
+        {
+            throw new InvalidOperationException($"{nameof(settings.MaxVisibilityRenewal)} cannot be longer than 12 hours, the most SQS allows.");
+        }
+
         if (settings.BufferSize < 0)
         {
             throw new InvalidOperationException($"{nameof(settings.BufferSize)} cannot be negative.");

@@ -27,8 +27,8 @@ public class WhenCompressingMessageWithMessagePropertyOnQueue
     {
         // Arrange
         var serializer = new SystemTextJsonMessageBodySerializer<AlertNotification>(SystemTextJsonMessageBodySerializer.DefaultJsonSerializerOptions);
-        var original = new AlertNotification { Message = "Disk is almost full", Code = 507 };
-        var outboundConverter = new OutboundMessageConverter(PublishDestinationType.Queue, serializer, _compressionRegistry, CompressionOptions, Subject, false);
+        var original = new AlertNotification { Message = string.Join(" ", Enumerable.Repeat("Disk is almost full", 50)), Code = 507 };
+        var outboundConverter = new OutboundMessageConverter(PublishDestinationType.Queue, serializer.Erase(), _compressionRegistry, CompressionOptions, Subject, false, JustSayingConstants.DefaultSqsMaximumMessageSize);
 
         // Act
         var outbound = await outboundConverter.ConvertToOutboundMessageAsync(original, new PublishMetadata());
@@ -42,7 +42,7 @@ public class WhenCompressingMessageWithMessagePropertyOnQueue
         var decompressed = new GzipMessageBodyCompression().Decompress(envelope["Message"]!.GetValue<string>());
         decompressed.ShouldBe(serializer.Serialize(original));
 
-        var roundTripped = await RoundTripAsync(outbound, serializer);
+        var roundTripped = await RoundTripAsync(outbound, serializer.Erase());
         var result = roundTripped.ShouldBeOfType<AlertNotification>();
         result.Id.ShouldBe(original.Id);
         result.Message.ShouldBe(original.Message);
@@ -56,10 +56,10 @@ public class WhenCompressingMessageWithMessagePropertyOnQueue
         var serializer = new SystemTextJsonMessageBodySerializer<StructuredAlertNotification>(SystemTextJsonMessageBodySerializer.DefaultJsonSerializerOptions);
         var original = new StructuredAlertNotification
         {
-            Message = new AlertDetail { Text = "CPU throttled", Severity = 3 },
+            Message = new AlertDetail { Text = string.Join(" ", Enumerable.Repeat("CPU throttled", 50)), Severity = 3 },
             Code = 429
         };
-        var outboundConverter = new OutboundMessageConverter(PublishDestinationType.Queue, serializer, _compressionRegistry, CompressionOptions, Subject, false);
+        var outboundConverter = new OutboundMessageConverter(PublishDestinationType.Queue, serializer.Erase(), _compressionRegistry, CompressionOptions, Subject, false, JustSayingConstants.DefaultSqsMaximumMessageSize);
 
         // Act
         var outbound = await outboundConverter.ConvertToOutboundMessageAsync(original, new PublishMetadata());
@@ -67,7 +67,7 @@ public class WhenCompressingMessageWithMessagePropertyOnQueue
         // Assert
         outbound.MessageAttributes[MessageAttributeKeys.ContentEncoding].StringValue.ShouldBe(ContentEncodings.GzipBase64);
 
-        var roundTripped = await RoundTripAsync(outbound, serializer);
+        var roundTripped = await RoundTripAsync(outbound, serializer.Erase());
         var result = roundTripped.ShouldBeOfType<StructuredAlertNotification>();
         result.Id.ShouldBe(original.Id);
         result.Code.ShouldBe(original.Code);
@@ -76,7 +76,7 @@ public class WhenCompressingMessageWithMessagePropertyOnQueue
         result.Message.Severity.ShouldBe(original.Message.Severity);
     }
 
-    private async Task<Message> RoundTripAsync(OutboundMessage outbound, IMessageBodySerializer serializer)
+    private async Task<object> RoundTripAsync(OutboundMessage outbound, IMessageBodySerializer serializer)
     {
         var sqsMessage = new SqsMessage
         {

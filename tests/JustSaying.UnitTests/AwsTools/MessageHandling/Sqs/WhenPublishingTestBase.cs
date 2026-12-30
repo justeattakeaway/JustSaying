@@ -1,4 +1,5 @@
 using Amazon.SQS;
+using JustSaying.AwsTools;
 using JustSaying.AwsTools.MessageHandling;
 using JustSaying.Messaging;
 using JustSaying.Messaging.Compression;
@@ -35,11 +36,12 @@ public abstract class WhenPublishingTestBase
     internal static OutboundMessageConverter CreateConverter(bool isRawMessage = false)
     {
         return new OutboundMessageConverter(PublishDestinationType.Queue,
-            SimpleMessage.Serializer,
+            SimpleMessage.Serializer.Erase(),
             new MessageCompressionRegistry(),
             new PublishCompressionOptions(),
             nameof(SimpleMessage),
-            isRawMessage);
+            isRawMessage,
+            JustSayingConstants.DefaultSqsMaximumMessageSize);
     }
 
     protected abstract Task WhenAsync();

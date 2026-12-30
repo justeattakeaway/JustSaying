@@ -1,10 +1,14 @@
 using JustSaying.Messaging.MessageSerialization;
-using JustSaying.Models;
 
 namespace JustSaying.Messaging;
 
 internal interface IOutboundMessageConverter
 {
+    /// <summary>
+    /// Gets the maximum size, in bytes, of a message the destination will accept.
+    /// </summary>
+    int MaximumMessageSize { get; }
+
     /// <summary>
     /// Converts a message to a format suitable for publishing, applying necessary transformations and compression.
     /// </summary>
@@ -23,5 +27,5 @@ internal interface IOutboundMessageConverter
     /// </ul>
     /// The exact behavior may vary based on the destination type and compression options.
     /// </remarks>
-    ValueTask<OutboundMessage> ConvertToOutboundMessageAsync(Message message, PublishMetadata publishMetadata, CancellationToken cancellationToken = default);
+    ValueTask<OutboundMessage> ConvertToOutboundMessageAsync(object message, PublishMetadata publishMetadata, CancellationToken cancellationToken = default);
 }

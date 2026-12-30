@@ -1,5 +1,6 @@
 using Amazon.SQS.Model;
 using JustSaying.AwsTools.MessageHandling;
+using JustSaying.Messaging.Channels.Flow;
 using JustSaying.Messaging.MessageSerialization;
 
 namespace JustSaying.Messaging.Channels.Context;
@@ -33,15 +34,30 @@ public sealed class QueueMessageContext : IQueueMessageContext
 
     public IInboundMessageConverter MessageConverter { get; }
 
+    /// <summary>
+    /// Gets or sets the lease the subscription group tracks this message with, if any.
+    /// </summary>
+    internal MessageLease Lease { get; set; }
+
     /// <inheritdoc />
     public async Task UpdateMessageVisibilityTimeout(TimeSpan visibilityTimeout, CancellationToken cancellationToken)
     {
+        if (Lease is { } lease)
+        {
+            await lease.ReleaseVisibilityAsync().ConfigureAwait(false);
+        }
+
         await _queueReader.ChangeMessageVisibilityAsync(Message.ReceiptHandle, visibilityTimeout, cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
     public async Task DeleteMessage(CancellationToken cancellationToken)
     {
+        if (Lease is { } lease)
+        {
+            await lease.ReleaseVisibilityAsync().ConfigureAwait(false);
+        }
+
         await _queueReader.DeleteMessageAsync(Message.ReceiptHandle, cancellationToken).ConfigureAwait(false);
     }
 }

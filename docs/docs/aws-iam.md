@@ -179,6 +179,18 @@ If your application only subscribes to messages without publishing, you need the
 }
 ```
 
+## Message Size Limit Permissions
+
+Configuring or reading a [message size limit](advanced/compression.md#message-size-limits) requires additional permissions:
+
+| Setting | Permissions |
+| --- | --- |
+| `WithMaximumMessageSize` on a `TopicDestination` | `sns:GetTopicAttributes`, `sns:SetTopicAttributes` |
+| `WithMaximumMessageSizeFromTopic` on a publication | `sns:GetTopicAttributes` |
+| `WithMaximumMessageSizeFromQueue` on a publication | `sqs:GetQueueAttributes` |
+
+`WithMaximumMessageSize` on a publication requires none. For a topic or queue in another AWS account, its access policy has to allow the action too.
+
 ## Encryption Permissions
 
 If you use server-side encryption with AWS KMS for topics or queues, additional permissions are required:
