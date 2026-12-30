@@ -1,9 +1,9 @@
-using System.Diagnostics;
 using System.Threading.Channels;
 using Amazon.SQS;
 using Amazon.SQS.Model;
 using JustSaying.AwsTools;
 using JustSaying.AwsTools.MessageHandling;
+using JustSaying.Extensions;
 using JustSaying.Messaging.Channels.Context;
 using JustSaying.Messaging.Channels.SubscriptionGroups;
 using JustSaying.Messaging.Interrogation;
@@ -28,6 +28,7 @@ internal class MessageReceiveBuffer : IMessageReceiveBuffer
     private readonly IMessageReceivePauseSignal _messageReceivePauseSignal;
     private readonly IMessageMonitor _monitor;
     private readonly ILogger _logger;
+    private readonly TimeProvider _timeProvider;
 
     private readonly HashSet<string> _requestMessageAttributeNames = new();
 
@@ -44,8 +45,10 @@ internal class MessageReceiveBuffer : IMessageReceiveBuffer
         MiddlewareBase<ReceiveMessagesContext, IList<Message>> sqsMiddleware,
         IMessageReceivePauseSignal messageReceivePauseSignal,
         IMessageMonitor monitor,
-        ILogger<IMessageReceiveBuffer> logger)
+        ILogger<IMessageReceiveBuffer> logger,
+        TimeProvider timeProvider = null)
     {
+        _timeProvider = timeProvider ?? TimeProvider.System;
         _prefetch = prefetch;
         _bufferSize = bufferSize;
         _readTimeout = readTimeout;
@@ -80,12 +83,12 @@ internal class MessageReceiveBuffer : IMessageReceiveBuffer
 
                 if (_messageReceivePauseSignal?.IsPaused == true)
                 {
-                    await Task.Delay(PauseReceivingBusyWaitDelay, stoppingToken);
+                    await _timeProvider.DelayAsync(PauseReceivingBusyWaitDelay, stoppingToken).ConfigureAwait(false);
 
                     continue;
                 }
 
-                using (_monitor.MeasureThrottle())
+                using (_monitor.MeasureThrottle(_timeProvider))
                 {
                     bool canWrite = await writer.WaitToWriteAsync(stoppingToken).ConfigureAwait(false);
                     if (!canWrite)
@@ -95,15 +98,14 @@ internal class MessageReceiveBuffer : IMessageReceiveBuffer
                 }
 
                 IList<Message> messages;
-                var receiveWatch = Stopwatch.StartNew();
-                using (_monitor.MeasureReceive(_sqsQueueReader.QueueName, _sqsQueueReader.RegionSystemName))
+                long receiveStarted = _timeProvider.GetTimestamp();
+                using (_monitor.MeasureReceive(_timeProvider, _sqsQueueReader.QueueName, _sqsQueueReader.RegionSystemName))
                 {
                     messages = await GetMessagesAsync(_prefetch, stoppingToken).ConfigureAwait(false);
                 }
 
-                receiveWatch.Stop();
                 JustSayingDiagnostics.ClientOperationDuration.Record(
-                    receiveWatch.Elapsed.TotalSeconds,
+                    _timeProvider.GetElapsedTime(receiveStarted).TotalSeconds,
                     new KeyValuePair<string, object>("messaging.operation.type", "receive"),
                     new KeyValuePair<string, object>("messaging.destination.name", _sqsQueueReader.QueueName));
                 if (messages is not null)
@@ -142,7 +144,7 @@ internal class MessageReceiveBuffer : IMessageReceiveBuffer
     {
         stoppingToken.ThrowIfCancellationRequested();
 
-        using var receiveTimeout = new CancellationTokenSource(_readTimeout);
+        using var receiveTimeout = _timeProvider.CreateTimeoutSource(_readTimeout);
         IList<Message> messages;
 
         try

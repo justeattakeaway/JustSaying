@@ -24,6 +24,11 @@ internal sealed class SubscriptionGroupFactory : ISubscriptionGroupFactory
     private readonly ReceiveMiddleware _defaultSqsMiddleware;
 
     /// <summary>
+    /// Gets or sets the clock for the receive buffers and rate limiters this factory creates.
+    /// </summary>
+    internal TimeProvider TimeProvider { get; set; } = TimeProvider.System;
+
+    /// <summary>
     /// Creates an instance of <see cref="SubscriptionGroupFactory"/>.
     /// </summary>
     /// <param name="messageDispatcher">The <see cref="IMessageDispatcher"/> to use to dispatch messages.</param>
@@ -85,7 +90,7 @@ internal sealed class SubscriptionGroupFactory : ISubscriptionGroupFactory
         ICollection<IMessageReceiveBuffer> receiveBuffers = CreateBuffers(receiveMiddleware, settings);
 
         IRateLimiter rateLimiter = settings.ConcurrencyLimitType == ConcurrencyLimitType.MessagesPerSecond
-            ? new TokenBucketRateLimiter(settings.ConcurrencyLimit)
+            ? new TokenBucketRateLimiter(settings.ConcurrencyLimit, TimeSpan.FromSeconds(1), TimeProvider)
             : null;
 
         ICollection<IMultiplexerSubscriber> subscribers = CreateSubscribers(settings, rateLimiter);
@@ -128,7 +133,8 @@ internal sealed class SubscriptionGroupFactory : ISubscriptionGroupFactory
                 receiveMiddleware,
                 _messageReceivePauseSignal,
                 _monitor,
-                logger);
+                logger,
+                TimeProvider);
 
             buffers.Add(buffer);
         }

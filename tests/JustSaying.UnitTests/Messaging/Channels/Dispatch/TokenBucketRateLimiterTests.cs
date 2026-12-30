@@ -1,4 +1,5 @@
 using JustSaying.Messaging.Channels.Dispatch;
+using Microsoft.Extensions.Time.Testing;
 
 namespace JustSaying.UnitTests.Messaging.Channels.Dispatch;
 
@@ -43,27 +44,51 @@ public class TokenBucketRateLimiterTests
         await limiter.WaitAsync(CancellationToken.None);
 
         // Next call should block
-        using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
-        await Should.ThrowAsync<OperationCanceledException>(
-            () => limiter.WaitAsync(cts.Token));
+        limiter.WaitAsync(CancellationToken.None).IsCompleted.ShouldBeFalse();
     }
 
     [Test]
     public async Task WaitAsync_TokensReplenishAfterOneSecond()
     {
         const int max = 1;
-        using var limiter = new TokenBucketRateLimiter(max);
+        var time = new FakeTimeProvider();
+        using var limiter = new TokenBucketRateLimiter(max, TimeSpan.FromSeconds(1), time);
 
         // Consume the token
         await limiter.WaitAsync(CancellationToken.None);
 
-        // The next token only becomes available once the timer replenishes the bucket.
-        // Use a generous timeout so a slow CI agent can't make this fail.
-        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
-        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await limiter.WaitAsync(cts.Token);
+        // The next token only becomes available once the timer replenishes the bucket
+        var next = limiter.WaitAsync(CancellationToken.None);
 
-        stopwatch.Elapsed.ShouldBeGreaterThan(TimeSpan.FromMilliseconds(500));
+        time.Advance(TimeSpan.FromMilliseconds(999));
+        next.IsCompleted.ShouldBeFalse();
+
+        time.Advance(TimeSpan.FromMilliseconds(1));
+        await next.WaitAsync(TimeSpan.FromSeconds(5));
+    }
+
+    [Test]
+    public async Task Replenish_HappensEverySecondOfTheGivenClock()
+    {
+        const int max = 2;
+        var time = new FakeTimeProvider();
+        using var limiter = new TokenBucketRateLimiter(max, TimeSpan.FromSeconds(1), time);
+
+        for (int second = 0; second < 3; second++)
+        {
+            for (int i = 0; i < max; i++)
+            {
+                await limiter.WaitAsync(CancellationToken.None);
+            }
+
+            var blocked = limiter.WaitAsync(CancellationToken.None);
+            blocked.IsCompleted.ShouldBeFalse();
+
+            // The blocked waiter takes one of the replenished tokens
+            time.Advance(TimeSpan.FromSeconds(1));
+            await blocked.WaitAsync(TimeSpan.FromSeconds(5));
+            limiter.Replenish();
+        }
     }
 
     [Test]
@@ -85,9 +110,7 @@ public class TokenBucketRateLimiterTests
             await limiter.WaitAsync(cts.Token);
         }
 
-        using var cts2 = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
-        await Should.ThrowAsync<OperationCanceledException>(
-            () => limiter.WaitAsync(cts2.Token));
+        limiter.WaitAsync(CancellationToken.None).IsCompleted.ShouldBeFalse();
     }
 
     [Test]
@@ -152,9 +175,7 @@ public class TokenBucketRateLimiterTests
         }
 
         // 6th should block — proves we didn't exceed max
-        using var cts2 = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
-        await Should.ThrowAsync<OperationCanceledException>(
-            () => limiter.WaitAsync(cts2.Token));
+        limiter.WaitAsync(CancellationToken.None).IsCompleted.ShouldBeFalse();
     }
 
     // The timer never fires, so tests control replenishment by calling Replenish() and

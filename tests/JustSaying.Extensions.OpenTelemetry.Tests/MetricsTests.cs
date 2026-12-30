@@ -6,6 +6,7 @@ using JustSaying.Messaging.MessageSerialization;
 using JustSaying.Messaging.Middleware;
 using JustSaying.Messaging.Middleware.ErrorHandling;
 using JustSaying.Messaging.Monitoring;
+using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
 using OpenTelemetry;
 using OpenTelemetry.Metrics;
@@ -118,7 +119,7 @@ public class MetricsTests
     }
 
     [Test]
-    public async Task MessagesThrottled_Counter_Is_Captured_When_Throttle_Occurs()
+    public void MessagesThrottled_Counter_Is_Captured_When_Throttle_Occurs()
     {
         // Arrange
         var exportedMetrics = new List<Metric>();
@@ -130,10 +131,12 @@ public class MetricsTests
 
         var monitor = Substitute.For<IMessageMonitor>();
 
+        var time = new FakeTimeProvider();
+
         // Act — MeasureThrottle only emits the metric when elapsed >= 1ms
-        using (monitor.MeasureThrottle())
+        using (monitor.MeasureThrottle(time))
         {
-            await Task.Delay(5); // ensure > 1ms elapses
+            time.Advance(TimeSpan.FromMilliseconds(5));
         }
 
         meterProvider.ForceFlush();

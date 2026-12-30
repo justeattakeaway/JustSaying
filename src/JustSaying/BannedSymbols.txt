@@ -1,0 +1,19 @@
+T:System.Diagnostics.Stopwatch;Measure with TimeProvider.GetTimestamp() and TimeProvider.GetElapsedTime() so time can be faked in tests
+M:System.Threading.Tasks.Task.Delay(System.Int32);Use TimeProvider.DelayAsync() so time can be faked in tests
+M:System.Threading.Tasks.Task.Delay(System.Int32,System.Threading.CancellationToken);Use TimeProvider.DelayAsync() so time can be faked in tests
+M:System.Threading.Tasks.Task.Delay(System.TimeSpan);Use TimeProvider.DelayAsync() so time can be faked in tests
+M:System.Threading.Tasks.Task.Delay(System.TimeSpan,System.Threading.CancellationToken);Use TimeProvider.DelayAsync() so time can be faked in tests
+M:System.Threading.CancellationTokenSource.#ctor(System.Int32);Use TimeProvider.CreateTimeoutSource() so time can be faked in tests
+M:System.Threading.CancellationTokenSource.#ctor(System.TimeSpan);Use TimeProvider.CreateTimeoutSource() so time can be faked in tests
+M:System.Threading.CancellationTokenSource.CancelAfter(System.Int32);Use TimeProvider.CreateTimeoutSource() so time can be faked in tests
+M:System.Threading.CancellationTokenSource.CancelAfter(System.TimeSpan);Use TimeProvider.CreateTimeoutSource() so time can be faked in tests
+T:System.Threading.Timer;Use TimeProvider.CreateTimer() so time can be faked in tests
+T:System.Threading.PeriodicTimer;Use TimeProvider.CreateTimer() so time can be faked in tests
+M:System.Threading.Thread.Sleep(System.Int32);Use TimeProvider.DelayAsync() so time can be faked in tests
+M:System.Threading.Thread.Sleep(System.TimeSpan);Use TimeProvider.DelayAsync() so time can be faked in tests
+P:System.DateTime.Now;Use TimeProvider.GetUtcNow() so time can be faked in tests
+P:System.DateTime.UtcNow;Use TimeProvider.GetUtcNow() so time can be faked in tests
+P:System.DateTimeOffset.Now;Use TimeProvider.GetUtcNow() so time can be faked in tests
+P:System.DateTimeOffset.UtcNow;Use TimeProvider.GetUtcNow() so time can be faked in tests
+P:System.Environment.TickCount;Use TimeProvider.GetTimestamp() so time can be faked in tests
+P:System.Environment.TickCount64;Use TimeProvider.GetTimestamp() so time can be faked in tests
