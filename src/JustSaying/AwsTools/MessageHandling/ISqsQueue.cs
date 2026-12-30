@@ -76,4 +76,16 @@ public interface ISqsQueue : IInterrogable
         int visibilityTimeoutInSeconds,
         CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Changes the visibility timeout of up to 10 messages in one call.
+    /// </summary>
+    /// <param name="queueUrl">The URL of the queue the messages were received from.</param>
+    /// <param name="entries">The messages and their new visibility timeouts.</param>
+    /// <param name="cancellationToken">A token to cancel the call.</param>
+    /// <returns>Which changes succeeded and which failed.</returns>
+    Task<ChangeMessageVisibilityBatchResponse> ChangeMessageVisibilityBatchAsync(
+        string queueUrl,
+        List<ChangeMessageVisibilityBatchRequestEntry> entries,
+        CancellationToken cancellationToken);
+
 }

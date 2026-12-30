@@ -23,8 +23,10 @@
         "Name": "integrationTestQueueName",
         "ConcurrencyLimit": 10,
         "ConcurrencyLimitType": "InFlightMessages",
+        "VisibilityRenewal": true,
+        "MaxVisibilityRenewal": "00:15:00",
         "Multiplexer": {
-          "ChannelCapacity": 100,
+          "ChannelCapacity": 10,
           "ReaderCount": 1
         },
         "ReceiveBuffers": [

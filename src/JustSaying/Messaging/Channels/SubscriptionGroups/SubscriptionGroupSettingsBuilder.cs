@@ -21,7 +21,14 @@ public class SubscriptionGroupSettingsBuilder : ISubscriptionGroupSettings
         Prefetch = 10;
         ConcurrencyLimit = Environment.ProcessorCount * MessageDefaults.ParallelHandlerExecutionPerCore;
         ConcurrencyLimitType = ConcurrencyLimitType.InFlightMessages;
+        VisibilityRenewal = true;
+        MaxVisibilityRenewal = DefaultMaxVisibilityRenewal;
     }
+
+    /// <summary>
+    /// The default for <see cref="MaxVisibilityRenewal"/>: 15 minutes.
+    /// </summary>
+    public static TimeSpan DefaultMaxVisibilityRenewal { get; } = TimeSpan.FromMinutes(15);
 
     /// <summary>
     /// Gets the default number of messages to try and fetch from SQS per attempt for each queue.
@@ -58,6 +65,12 @@ public class SubscriptionGroupSettingsBuilder : ISubscriptionGroupSettings
     /// Gets the default type of concurrency limiting applied to message processing in a <see cref="ISubscriptionGroup"/>.
     /// </summary>
     public ConcurrencyLimitType ConcurrencyLimitType { get; private set; }
+
+    /// <inheritdoc />
+    public bool VisibilityRenewal { get; private set; }
+
+    /// <inheritdoc />
+    public TimeSpan MaxVisibilityRenewal { get; private set; }
 
     /// <summary>
     /// Gets the default <see cref="ReceiveMiddleware"/> to be used by the receive pipeline.
@@ -97,6 +110,7 @@ public class SubscriptionGroupSettingsBuilder : ISubscriptionGroupSettings
     /// </summary>
     /// <param name="multiplexerCapacity">The maximum multiplexer capacity.</param>
     /// <returns>This builder object.</returns>
+[Obsolete("Subscription groups now size their buffers from how fast handlers run, so this setting has no effect and will be removed in a future major release.")]
     public SubscriptionGroupSettingsBuilder WithDefaultMultiplexerCapacity(int multiplexerCapacity)
     {
         MultiplexerCapacity = multiplexerCapacity;
@@ -149,9 +163,40 @@ public class SubscriptionGroupSettingsBuilder : ISubscriptionGroupSettings
     /// </summary>
     /// <param name="bufferSize">The maximum number of messages for each queue to buffer.</param>
     /// <returns>This builder object.</returns>
+[Obsolete("Subscription groups now size their buffers from how fast handlers run, so this setting has no effect and will be removed in a future major release.")]
     public SubscriptionGroupSettingsBuilder WithDefaultBufferSize(int bufferSize)
     {
         BufferSize = bufferSize;
+        return this;
+    }
+
+    /// <summary>
+    /// Specifies whether subscription groups keep extending the visibility timeout of the messages
+    /// they have received until those messages are handled, so SQS doesn't deliver them again in the
+    /// meantime. Defaults to <see langword="true"/>.
+    /// </summary>
+    /// <remarks>
+    /// Visibility is renewed only for queues whose visibility timeout JustSaying knows, which excludes
+    /// queues given by URL or ARN.
+    /// </remarks>
+    /// <param name="enabled">Whether to renew message visibility.</param>
+    /// <returns>This builder object.</returns>
+    public SubscriptionGroupSettingsBuilder WithDefaultVisibilityRenewal(bool enabled)
+    {
+        VisibilityRenewal = enabled;
+        return this;
+    }
+
+    /// <summary>
+    /// Specifies the longest subscription groups keep a message hidden from other consumers by renewing
+    /// its visibility timeout, measured from when it was received. After that, a handler that is still
+    /// running can see the message delivered again. Defaults to 15 minutes.
+    /// </summary>
+    /// <param name="maxVisibilityRenewal">The longest to keep renewing a message's visibility.</param>
+    /// <returns>This builder object.</returns>
+    public SubscriptionGroupSettingsBuilder WithDefaultMaxVisibilityRenewal(TimeSpan maxVisibilityRenewal)
+    {
+        MaxVisibilityRenewal = maxVisibilityRenewal;
         return this;
     }
 

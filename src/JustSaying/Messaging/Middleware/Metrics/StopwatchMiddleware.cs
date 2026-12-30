@@ -1,4 +1,4 @@
-using System.Diagnostics;
+using JustSaying.Extensions;
 using JustSaying.Messaging.Monitoring;
 
 // ReSharper disable once CheckNamespace
@@ -15,25 +15,32 @@ namespace JustSaying.Messaging.Middleware;
 /// <param name="handlerType">The type of the handler that results should be reported against.</param>
 public sealed class StopwatchMiddleware(IMessageMonitor monitor, Type handlerType) : MiddlewareBase<HandleMessageContext, bool>
 {
+    /// <summary>
+    /// Gets or sets the clock used to time the handler. A subscription's pipeline sets this to the
+    /// bus's clock when it is built.
+    /// </summary>
+    internal TimeProvider TimeProvider { get; set; } = TimeProvider.System;
+
     protected override async Task<bool> RunInnerAsync(HandleMessageContext context, Func<CancellationToken, Task<bool>> func, CancellationToken stoppingToken)
     {
-        var watch = Stopwatch.StartNew();
+        var timeProvider = TimeProvider;
+        long started = timeProvider.GetTimestamp();
 
         try
         {
-            using (monitor.MeasureDispatch())
+            using (monitor.MeasureDispatch(timeProvider))
             {
                 return await func(stoppingToken).ConfigureAwait(false);
             }
         }
         finally
         {
-            watch.Stop();
-            monitor.HandlerExecutionTime(handlerType, context.MessageType, watch.Elapsed);
+            TimeSpan elapsed = timeProvider.GetElapsedTime(started);
+            monitor.HandlerExecutionTime(handlerType, context.MessageType, elapsed);
             Monitoring.JustSayingDiagnostics.ProcessDuration.Record(
-                watch.Elapsed.TotalSeconds,
+                elapsed.TotalSeconds,
                 new KeyValuePair<string, object>("messaging.destination.name", context.QueueName),
-                new KeyValuePair<string, object>("messaging.message.type", context.MessageType.FullName));
+                new KeyValuePair<string, object>("messaging.message.type", context.MessageType.ToReadableFullName()));
         }
     }
 }

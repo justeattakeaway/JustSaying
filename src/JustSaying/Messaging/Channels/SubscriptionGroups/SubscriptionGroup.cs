@@ -1,4 +1,5 @@
 using JustSaying.Messaging.Channels.Dispatch;
+using JustSaying.Messaging.Channels.Flow;
 using JustSaying.Messaging.Channels.Multiplexer;
 using JustSaying.Messaging.Channels.Receive;
 using JustSaying.Messaging.Interrogation;
@@ -22,7 +23,8 @@ internal class SubscriptionGroup(
     IMultiplexer multiplexer,
     ICollection<IMultiplexerSubscriber> subscribers,
     IRateLimiter rateLimiter,
-    ILogger<SubscriptionGroup> logger) : ISubscriptionGroup
+    ILogger<SubscriptionGroup> logger,
+    SubscriptionGroupFlow flow = null) : ISubscriptionGroup
 {
     /// <inheritdoc />
     public async Task RunAsync(CancellationToken stoppingToken)
@@ -45,6 +47,11 @@ internal class SubscriptionGroup(
             completionTasks.AddRange(subscribers.Select(subscriber => subscriber.RunAsync(stoppingToken)));
             completionTasks.AddRange(receiveBuffers.Select(buffer => buffer.RunAsync(stoppingToken)));
 
+            if (flow is not null)
+            {
+                completionTasks.Add(flow.RunAsync(stoppingToken));
+            }
+
             await Task.WhenAll(completionTasks).ConfigureAwait(false);
         }
         finally
@@ -61,6 +68,8 @@ internal class SubscriptionGroup(
             settings.Name,
             ConcurrencyLimit = subscribers.Count,
             ConcurrencyLimitType = settings.ConcurrencyLimitType.ToString(),
+            settings.VisibilityRenewal,
+            settings.MaxVisibilityRenewal,
             Multiplexer = multiplexer.Interrogate(),
             ReceiveBuffers = receiveBuffers.Select(rb => rb.Interrogate()).ToArray(),
         });

@@ -291,11 +291,15 @@ If topics and queues are created outside of JustSaying (by infrastructure-as-cod
     "Action": [
         "sqs:ReceiveMessage",
         "sqs:DeleteMessage",
-        "sqs:ChangeMessageVisibility"
+        "sqs:ChangeMessageVisibility",
+        "sqs:GetQueueAttributes"
     ],
     "Resource": "arn:aws:sqs:aws-region:aws-account-id:*"
 }
 ```
+
+- `sqs:ChangeMessageVisibility` renews the visibility of messages a subscription group holds, makes them visible again when the group stops, and is used by back-off. It also covers `ChangeMessageVisibilityBatch`, which has no permission of its own. Without it, messages held longer than the queue's visibility timeout may be delivered again while they are still being handled.
+- `sqs:GetQueueAttributes` reads the queue's visibility timeout when the bus starts, so its messages can be renewed. It isn't needed if the subscription declares the timeout with `WithVisibilityTimeout` and doesn't use `WithQueueExistenceCheck()`.
 
 ## See Also
 

@@ -17,8 +17,12 @@ public sealed class SubscriptionGroupSettings : ISubscriptionGroupSettings
         TimeSpan receiveMessagesWaitTime,
         int multiplexerCapacity,
         int prefetch,
+        bool visibilityRenewal,
+        TimeSpan maxVisibilityRenewal,
         IReadOnlyCollection<SqsSource> queueSources)
     {
+        VisibilityRenewal = visibilityRenewal;
+        MaxVisibilityRenewal = maxVisibilityRenewal;
         ConcurrencyLimit = concurrencyLimit;
         ConcurrencyLimitType = concurrencyLimitType;
         BufferSize = bufferSize;
@@ -70,6 +74,12 @@ public sealed class SubscriptionGroupSettings : ISubscriptionGroupSettings
     /// The name of the created <see cref="ISubscriptionGroup"/>.
     /// </summary>
     public string Name { get; }
+
+    /// <inheritdoc />
+    public bool VisibilityRenewal { get; }
+
+    /// <inheritdoc />
+    public TimeSpan MaxVisibilityRenewal { get; }
 
     /// <summary>
     /// A collection of <see cref="SqsSource"/> to read messages from.
