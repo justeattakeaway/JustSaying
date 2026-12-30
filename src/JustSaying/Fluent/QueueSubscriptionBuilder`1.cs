@@ -34,6 +34,8 @@ public sealed class QueueSubscriptionBuilder<T> : ISubscriptionBuilder<T> where 
 
     private bool ShouldCheckQueueExistence { get; set; }
 
+    private TimeSpan? DeclaredVisibilityTimeout { get; set; }
+
     private Action<HandlerMiddlewareBuilder> MiddlewareConfiguration { get; set; }
 
     /// <summary>
@@ -147,6 +149,25 @@ public sealed class QueueSubscriptionBuilder<T> : ISubscriptionBuilder<T> where 
         return this;
     }
 
+    /// <summary>
+    /// Declares the visibility timeout of a pre-existing queue, so JustSaying knows when to renew the
+    /// visibility of its messages without reading it from the queue on startup. It never changes the
+    /// queue, so keep it in step with the queue's own: too long and messages are renewed too late (and
+    /// may be handled twice), too short and they are renewed more often than needed. Only applicable for
+    /// a pre-existing queue (a queue JustSaying owns has its visibility timeout configured on its
+    /// <see cref="QueueDestination"/>).
+    /// </summary>
+    /// <param name="visibilityTimeout">The queue's visibility timeout, between one second and twelve hours.</param>
+    /// <returns>The current <see cref="QueueSubscriptionBuilder{T}"/>.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="visibilityTimeout"/> is less than one second or more than twelve hours.
+    /// </exception>
+    public QueueSubscriptionBuilder<T> WithVisibilityTimeout(TimeSpan visibilityTimeout)
+    {
+        DeclaredVisibilityTimeout = QueueAddressQueue.ValidateDeclaredVisibilityTimeout(visibilityTimeout);
+        return this;
+    }
+
     /// <inheritdoc cref="ISubscriptionBuilder{T}.WithMiddlewareConfiguration"/>
     /// <returns>The current <see cref="QueueSubscriptionBuilder{T}"/>.</returns>
     public QueueSubscriptionBuilder<T> WithMiddlewareConfiguration(Action<HandlerMiddlewareBuilder> middlewareConfiguration)
@@ -221,17 +242,7 @@ public sealed class QueueSubscriptionBuilder<T> : ISubscriptionBuilder<T> where 
             var queue = new QueueAddressQueue(_destination.Address, sqsClient);
             bus.AddSubscribedQueue(SubscribedQueue.Addressed(queue, bus.Config.Region, [subscribedType], isMultiType: false));
 
-            if (ShouldCheckQueueExistence)
-            {
-                bus.AddStartupTask(async cancellationToken =>
-                {
-                    if (!await queue.ExistsAsync(cancellationToken).ConfigureAwait(false))
-                    {
-                        throw new InvalidOperationException(
-                            $"SQS queue '{queue.QueueName}' with URL '{queue.Uri}' does not exist.");
-                    }
-                });
-            }
+            bus.AddStartupTask(queue.CreateSubscriberStartupTask(DeclaredVisibilityTimeout, ShouldCheckQueueExistence, logger));
 
             sqsQueue = queue;
             queueName = queue.QueueName;
@@ -243,6 +254,12 @@ public sealed class QueueSubscriptionBuilder<T> : ISubscriptionBuilder<T> where 
             {
                 throw new InvalidOperationException(
                     $"{nameof(WithQueueExistenceCheck)} only applies to a pre-existing queue; a queue JustSaying owns is created on startup.");
+            }
+
+            if (DeclaredVisibilityTimeout is not null)
+            {
+                throw new InvalidOperationException(
+                    $"{nameof(WithVisibilityTimeout)} only applies to a pre-existing queue; configure the visibility timeout of a queue JustSaying owns on its {nameof(QueueDestination)} with {nameof(QueueInfrastructure)}.{nameof(QueueInfrastructure.WithVisibilityTimeout)}.");
             }
 
             if (QueueName is { Length: > 0 } && _destination.Name is not null)

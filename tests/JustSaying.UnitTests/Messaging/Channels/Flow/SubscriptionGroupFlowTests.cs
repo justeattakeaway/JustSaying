@@ -1,3 +1,4 @@
+using Amazon.SQS;
 using Amazon.SQS.Model;
 using JustSaying.AwsTools.MessageHandling;
 using JustSaying.Messaging.Channels.Context;
@@ -330,6 +331,59 @@ public class SubscriptionGroupFlowTests
         warning.Message.ShouldContain("only 1.0s of its lease left");
 
         late = null;
+        await StopAsync(run);
+    }
+
+    [Test]
+    public async Task A_Queue_With_An_Unknown_Visibility_Timeout_Is_Warned_About_When_Renewal_Is_On()
+    {
+        var logger = new FakeLogger();
+        var (flow, _) = CreateFlow(knownVisibilityTimeout: false, logger: logger);
+        var run = flow.RunAsync(_stop.Token);
+
+        var warning = logger.Collector.GetSnapshot().ShouldHaveSingleItem();
+        warning.Level.ShouldBe(LogLevel.Warning);
+        warning.Message.ShouldContain("doesn't know the visibility timeout of 'fake-queue-name'");
+        await StopAsync(run);
+
+        var quiet = new FakeLogger();
+        var (unrenewed, _) = CreateFlow(knownVisibilityTimeout: false, renew: false, logger: quiet);
+        using var stop = new CancellationTokenSource();
+        var other = unrenewed.RunAsync(stop.Token);
+        await stop.CancelAsync();
+        await other.WaitAsync(TimeSpan.FromSeconds(10));
+        quiet.Collector.Count.ShouldBe(0);
+    }
+
+    [Test]
+    public async Task A_Queue_That_Denies_Renewal_Does_Not_Stop_Another_Queue_Being_Renewed()
+    {
+        var denied = new FakeSqsQueue(_ => Task.FromResult(Enumerable.Empty<Message>()), "denied-queue")
+        {
+            ChangeMessageVisibilityBatchResponder = _ => Task.FromException<ChangeMessageVisibilityBatchResponse>(
+                new AmazonSQSException("not authorized") { ErrorCode = "AccessDenied", StatusCode = System.Net.HttpStatusCode.Forbidden }),
+        };
+
+        var logger = new FakeLogger();
+        var (flow, queue) = CreateFlow(logger: logger);
+        var deniedQueue = flow.AddQueue(denied, VisibilityTimeout);
+        var run = flow.RunAsync(_stop.Token);
+
+        // Whichever queue the pass reaches first, the other must still be renewed
+        Receive(flow, deniedQueue, "d1");
+        Receive(flow, queue, "m1");
+
+        Advance(TimeSpan.FromSeconds(20));
+        _queue.ChangeMessageVisibilityBatchRequests.ShouldHaveSingleItem().ReceiptHandle.ShouldBe("m1");
+
+        // The denied message is retried every tick, but the warning is given once a minute
+        Advance(TimeSpan.FromSeconds(30));
+        _queue.ChangeMessageVisibilityBatchRequests.Count.ShouldBe(2);
+        var warnings = logger.Collector.GetSnapshot().Where(r => r.Level == LogLevel.Warning).ToList();
+        warnings.ShouldHaveSingleItem().Message.ShouldContain("access denied");
+        warnings[0].Message.ShouldContain("'denied-queue'");
+        warnings[0].Message.ShouldContain("sqs:ChangeMessageVisibility");
+
         await StopAsync(run);
     }
 

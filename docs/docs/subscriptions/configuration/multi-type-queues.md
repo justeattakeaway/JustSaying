@@ -26,7 +26,7 @@ x.ForQueue(QueueDestination.FromUrl("https://sqs.eu-west-1.amazonaws.com/1111222
     .Handling<InvoicePaid>());
 ```
 
-An existing queue can use `WithQueueExistenceCheck()` to check that it exists when the bus starts.
+An existing queue can use `WithQueueExistenceCheck()` to check that it exists when the bus starts, and `WithVisibilityTimeout(timeout)` to declare its visibility timeout instead of having it read on startup, as a [single-type subscription](forqueue.md#configuration-options) can.
 
 ## Subscribing to topics
 

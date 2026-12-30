@@ -39,6 +39,7 @@ public sealed class MultiTypeQueueSubscriptionBuilder : ISubscriptionBuilder<obj
     private string _subscriptionGroupName;
     private bool _rawMessageDelivery;
     private bool _checkQueueExistence;
+    private TimeSpan? _declaredVisibilityTimeout;
 
     internal MultiTypeQueueSubscriptionBuilder(QueueDestination destination)
     {
@@ -355,6 +356,25 @@ public sealed class MultiTypeQueueSubscriptionBuilder : ISubscriptionBuilder<obj
         return this;
     }
 
+    /// <summary>
+    /// Declares the visibility timeout of a pre-existing queue, so JustSaying knows when to renew the
+    /// visibility of its messages without reading it from the queue on startup. It never changes the
+    /// queue, so keep it in step with the queue's own: too long and messages are renewed too late (and
+    /// may be handled twice), too short and they are renewed more often than needed. Only applicable for
+    /// a pre-existing queue (a queue JustSaying owns has its visibility timeout configured on its
+    /// <see cref="QueueDestination"/>).
+    /// </summary>
+    /// <param name="visibilityTimeout">The queue's visibility timeout, between one second and twelve hours.</param>
+    /// <returns>The current <see cref="MultiTypeQueueSubscriptionBuilder"/>.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="visibilityTimeout"/> is less than one second or more than twelve hours.
+    /// </exception>
+    public MultiTypeQueueSubscriptionBuilder WithVisibilityTimeout(TimeSpan visibilityTimeout)
+    {
+        _declaredVisibilityTimeout = QueueAddressQueue.ValidateDeclaredVisibilityTimeout(visibilityTimeout);
+        return this;
+    }
+
     /// <inheritdoc />
     ISubscriptionBuilder<object> ISubscriptionBuilder<object>.WithMiddlewareConfiguration(Action<HandlerMiddlewareBuilder> middlewareConfiguration)
         => throw new NotSupportedException($"Configure middleware per message type via {nameof(Handling)}<T>(typeName, configure) on a multi-type queue subscription.");
@@ -445,17 +465,7 @@ public sealed class MultiTypeQueueSubscriptionBuilder : ISubscriptionBuilder<obj
             var queue = new QueueAddressQueue(_destination.Address, sqsClient);
             bus.AddSubscribedQueue(SubscribedQueue.Addressed(queue, config.Region, subscribedTypes, isMultiType: true));
 
-            if (_checkQueueExistence)
-            {
-                bus.AddStartupTask(async cancellationToken =>
-                {
-                    if (!await queue.ExistsAsync(cancellationToken).ConfigureAwait(false))
-                    {
-                        throw new InvalidOperationException(
-                            $"SQS queue '{queue.QueueName}' with URL '{queue.Uri}' does not exist.");
-                    }
-                });
-            }
+            bus.AddStartupTask(queue.CreateSubscriberStartupTask(_declaredVisibilityTimeout, _checkQueueExistence, logger));
 
             sqsQueue = queue;
             queueName = queue.QueueName;
@@ -467,6 +477,12 @@ public sealed class MultiTypeQueueSubscriptionBuilder : ISubscriptionBuilder<obj
             {
                 throw new InvalidOperationException(
                     $"{nameof(WithQueueExistenceCheck)} only applies to a pre-existing queue; a queue JustSaying owns is created on startup.");
+            }
+
+            if (_declaredVisibilityTimeout is not null)
+            {
+                throw new InvalidOperationException(
+                    $"{nameof(WithVisibilityTimeout)} only applies to a pre-existing queue; configure the visibility timeout of a queue JustSaying owns on its {nameof(QueueDestination)} with {nameof(QueueInfrastructure)}.{nameof(QueueInfrastructure.WithVisibilityTimeout)}.");
             }
 
             var region = config.Region ?? throw new InvalidOperationException($"Config cannot have a blank entry for the {nameof(config.Region)} property.");

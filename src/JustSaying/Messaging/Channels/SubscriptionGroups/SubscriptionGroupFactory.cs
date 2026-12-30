@@ -149,7 +149,18 @@ internal sealed class SubscriptionGroupFactory : ISubscriptionGroupFactory
 
 #pragma warning disable CS0618 // The queue types are obsolete for general use, not for JustSaying itself
     private static TimeSpan? VisibilityTimeoutOf(ISqsQueue queue)
-        => queue is SqsQueueByNameBase { VisibilityTimeout: var vt } && vt > TimeSpan.Zero ? vt : null;
+    {
+        // A queue JustSaying owns knows its timeout once created; one addressed by URL or ARN, once
+        // declared by its subscription or read from the queue on startup.
+        TimeSpan? visibilityTimeout = queue switch
+        {
+            SqsQueueByNameBase owned => owned.VisibilityTimeout,
+            Fluent.QueueAddressQueue addressed => addressed.VisibilityTimeout,
+            _ => null,
+        };
+
+        return visibilityTimeout > TimeSpan.Zero ? visibilityTimeout : null;
+    }
 #pragma warning restore CS0618
 
     private List<IMessageReceiveBuffer> CreateBuffers(

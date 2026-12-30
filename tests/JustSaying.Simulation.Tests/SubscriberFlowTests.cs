@@ -108,6 +108,32 @@ public class SubscriberFlowTests
         result.DuplicateInvocations.ShouldBeGreaterThan(0);
     }
 
+    [Test]
+    [Arguments(QueueAddressing.Named)]
+    [Arguments(QueueAddressing.Arn)]
+    [Arguments(QueueAddressing.ArnWithDeclaredVisibilityTimeout)]
+    public async Task Handlers_Outliving_A_Short_Lease_Are_Handled_Once_However_The_Queue_Is_Addressed(QueueAddressing addressing)
+    {
+        // The reproduction from #2522: a 5 second visibility timeout and 8 second handlers. Before, a
+        // queue addressed by ARN had no renewal, so each message was handled three times and then
+        // dead-lettered anyway.
+        var scenario = new Scenario
+        {
+            Name = $"short lease, addressed {addressing}",
+            Addressing = addressing,
+            MessagesPerQueue = 20,
+            HandlerTime = TimeSpan.FromSeconds(8),
+            VisibilityTimeout = TimeSpan.FromSeconds(5),
+            MaxReceiveCount = 3,
+        };
+
+        var result = await RunAsync(scenario);
+
+        ShouldBeClean(result);
+        result.LeasesLapsedDuringHandling.ShouldBe(0);
+        result.ApiCalls.ShouldContainKey("ChangeMessageVisibilityBatch");
+    }
+
     private static void ShouldBeClean(SimulationResult result)
     {
         result.TimedOut.ShouldBeFalse();

@@ -35,6 +35,12 @@ public sealed record Scenario
     /// <summary>Gets the virtual time after which the run is abandoned.</summary>
     public TimeSpan TimeLimit { get; init; } = TimeSpan.FromMinutes(30);
 
+    /// <summary>
+    /// Gets how the subscription addresses its queues: by name, so JustSaying creates them, or by ARN,
+    /// so they are created beforehand with the same settings.
+    /// </summary>
+    public QueueAddressing Addressing { get; init; } = QueueAddressing.Named;
+
     /// <summary>Gets optional extra configuration for the subscription group, such as buffer sizes.</summary>
     public Action<SubscriptionGroupConfigBuilder>? ConfigureGroup { get; init; }
 
@@ -43,4 +49,16 @@ public sealed record Scenario
     public TimeSpan HandlerTimeFor(int seq) => HandlerTimeForSeq?.Invoke(seq) ?? HandlerTime;
 
     public override string ToString() => Name;
+}
+
+public enum QueueAddressing
+{
+    /// <summary>Subscribed by name: JustSaying creates the queues.</summary>
+    Named,
+
+    /// <summary>Subscribed by ARN: JustSaying reads the visibility timeout from the queue on startup.</summary>
+    Arn,
+
+    /// <summary>Subscribed by ARN, declaring the visibility timeout so it isn't read.</summary>
+    ArnWithDeclaredVisibilityTimeout,
 }

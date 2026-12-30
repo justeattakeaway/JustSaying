@@ -61,9 +61,13 @@ public static class SimulationRunner
 
         try
         {
+            var queueArns = scenario.Addressing == QueueAddressing.Named
+                ? null
+                : await CreateQueuesAsync(cloud.CreateSqsClient(Region), queueNames, scenario);
+
             for (int i = 0; i < scenario.Consumers; i++)
             {
-                var provider = BuildConsumer(scenario, cloud, clock, recorder, queueNames, $"consumer-{i}", loggerFactory);
+                var provider = BuildConsumer(scenario, cloud, clock, recorder, queueNames, queueArns, $"consumer-{i}", loggerFactory);
                 providers.Add(provider);
             }
 
@@ -102,6 +106,7 @@ public static class SimulationRunner
         SimulatedTimeProvider clock,
         SqsRecorder recorder,
         string[] queueNames,
+        string[]? queueArns,
         string consumer,
         ILoggerFactory? loggerFactory)
     {
@@ -127,7 +132,22 @@ public static class SimulationRunner
                 builder.Messaging(m => m.WithRegion(Region));
                 builder.Subscriptions(sub =>
                 {
-                    foreach (var queueName in queueNames)
+                    if (queueArns is not null)
+                    {
+                        foreach (var queueArn in queueArns)
+                        {
+                            sub.ForQueueArn<WorkMessage>(queueArn, q =>
+                            {
+                                q.WithSubscriptionGroup(Group);
+                                if (scenario.Addressing == QueueAddressing.ArnWithDeclaredVisibilityTimeout)
+                                {
+                                    q.WithVisibilityTimeout(scenario.VisibilityTimeout);
+                                }
+                            });
+                        }
+                    }
+
+                    foreach (var queueName in queueArns is null ? queueNames : [])
                     {
                         sub.ForQueue<WorkMessage>(
                             QueueDestination.Named(queueName, q => q
@@ -145,6 +165,36 @@ public static class SimulationRunner
             })
             .AddJustSayingHandler<WorkMessage, WorkHandler>()
             .BuildServiceProvider();
+    }
+
+    /// <summary>
+    /// Creates the queues, with their error queues, as infrastructure provisioned outside the
+    /// application would, and returns their ARNs.
+    /// </summary>
+    private static async Task<string[]> CreateQueuesAsync(IAmazonSQS sqs, string[] queueNames, Scenario scenario)
+    {
+        var arns = new List<string>();
+
+        foreach (var queueName in queueNames)
+        {
+            var errorUrl = (await sqs.CreateQueueAsync(queueName + "_error")).QueueUrl;
+            var errorArn = (await sqs.GetQueueAttributesAsync(errorUrl, ["QueueArn"])).QueueARN;
+            var redrivePolicy = JsonSerializer.Serialize(new { deadLetterTargetArn = errorArn, maxReceiveCount = scenario.MaxReceiveCount });
+
+            var url = (await sqs.CreateQueueAsync(new CreateQueueRequest
+            {
+                QueueName = queueName,
+                Attributes = new Dictionary<string, string>
+                {
+                    ["VisibilityTimeout"] = ((int)scenario.VisibilityTimeout.TotalSeconds).ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["RedrivePolicy"] = redrivePolicy,
+                },
+            })).QueueUrl;
+
+            arns.Add((await sqs.GetQueueAttributesAsync(url, ["QueueArn"])).QueueARN);
+        }
+
+        return [.. arns];
     }
 
     private static async Task<List<string>> SeedAsync(IAmazonSQS sqs, string[] queueNames, Scenario scenario)

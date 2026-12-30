@@ -313,6 +313,7 @@ JustSaying.Fluent.MultiTypeQueueSubscriptionBuilder.SubscribeToTopic(JustSaying.
 JustSaying.Fluent.MultiTypeQueueSubscriptionBuilder.SubscribeToTopic<TMessage>() -> JustSaying.Fluent.MultiTypeQueueSubscriptionBuilder
 JustSaying.Fluent.MultiTypeQueueSubscriptionBuilder.SubscribeToTopic<TMessage>(string filterPolicy) -> JustSaying.Fluent.MultiTypeQueueSubscriptionBuilder
 JustSaying.Fluent.MultiTypeQueueSubscriptionBuilder.WithQueueExistenceCheck() -> JustSaying.Fluent.MultiTypeQueueSubscriptionBuilder
+JustSaying.Fluent.MultiTypeQueueSubscriptionBuilder.WithVisibilityTimeout(System.TimeSpan visibilityTimeout) -> JustSaying.Fluent.MultiTypeQueueSubscriptionBuilder
 JustSaying.Fluent.PublicationsBuilder.WithQueue<T>(JustSaying.Fluent.QueueDestination destination, System.Action<JustSaying.Fluent.QueuePublicationBuilder<T>> configure = null) -> JustSaying.Fluent.PublicationsBuilder
 JustSaying.Fluent.PublicationsBuilder.WithQueueArn<T>(string queueArn, System.Action<JustSaying.Fluent.QueuePublicationBuilder<T>> configure) -> JustSaying.Fluent.PublicationsBuilder
 JustSaying.Fluent.PublicationsBuilder.WithQueueUri<T>(System.Uri queueUrl, System.Action<JustSaying.Fluent.QueuePublicationBuilder<T>> configure) -> JustSaying.Fluent.PublicationsBuilder
@@ -334,6 +335,7 @@ JustSaying.Fluent.QueuePublicationBuilder<T>.WithCompression(JustSaying.AwsTools
 JustSaying.Fluent.QueuePublicationBuilder<T>.WithQueueExistenceCheck() -> JustSaying.Fluent.QueuePublicationBuilder<T>
 JustSaying.Fluent.QueuePublicationBuilder<T>.WithSubject(string subject) -> JustSaying.Fluent.QueuePublicationBuilder<T>
 JustSaying.Fluent.QueueSubscriptionBuilder<T>.WithQueueExistenceCheck() -> JustSaying.Fluent.QueueSubscriptionBuilder<T>
+JustSaying.Fluent.QueueSubscriptionBuilder<T>.WithVisibilityTimeout(System.TimeSpan visibilityTimeout) -> JustSaying.Fluent.QueueSubscriptionBuilder<T>
 JustSaying.Fluent.QueueSubscriptionBuilder<T>.WithRawMessageDelivery() -> JustSaying.Fluent.QueueSubscriptionBuilder<T>
 JustSaying.Fluent.QueueSubscriptionBuilder<T>.WithSubscriptionGroup(string subscriptionGroupName) -> JustSaying.Fluent.QueueSubscriptionBuilder<T>
 JustSaying.Fluent.SubscriptionsBuilder.ForQueue(JustSaying.Fluent.QueueDestination destination, System.Action<JustSaying.Fluent.MultiTypeQueueSubscriptionBuilder> configure) -> JustSaying.Fluent.SubscriptionsBuilder

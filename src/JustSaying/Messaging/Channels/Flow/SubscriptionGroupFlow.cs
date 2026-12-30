@@ -33,7 +33,8 @@ internal sealed class QueueFlow
 
     /// <summary>
     /// Gets the queue's visibility timeout, or <see langword="null"/> when JustSaying doesn't know it
-    /// (a queue given by URL or ARN). Leases on such queues are not renewed.
+    /// (a queue given by URL or ARN whose timeout was neither declared nor readable). Leases on such
+    /// queues are not renewed.
     /// </summary>
     public TimeSpan? VisibilityTimeout { get; }
 
@@ -75,6 +76,7 @@ internal sealed class SubscriptionGroupFlow
     private int _renewing;
     private Task _renewalPass = Task.CompletedTask;
     private long _lastLateRenewalWarning = long.MinValue;
+    private long _lastRenewalFailureWarning = long.MinValue;
     private long _lastWarning = long.MinValue;
 
     public SubscriptionGroupFlow(
@@ -244,6 +246,11 @@ internal sealed class SubscriptionGroupFlow
 
         try
         {
+            if (Renewal.Enabled)
+            {
+                WarnUnknownVisibilityTimeouts();
+            }
+
             if (Renewal.Enabled && RenewalInterval() is { } interval)
             {
                 timer = _timeProvider.CreateTimer(_ => _ = RenewDueAsync(stoppingToken), null, interval, interval);
@@ -320,7 +327,17 @@ internal sealed class SubscriptionGroupFlow
                 var visibilityTimeout = queue.Key.VisibilityTimeout!.Value;
                 foreach (var batch in queue.Chunk(10))
                 {
-                    await ChangeVisibilityAsync(queue.Key, batch, visibilityTimeout, cancellationToken).ConfigureAwait(false);
+                    // A batch that fails mustn't stop the rest of the pass: another queue in the group
+                    // may be fine (one addressed by ARN may deny what the group's own queues allow).
+                    try
+                    {
+                        await ChangeVisibilityAsync(queue.Key, batch, visibilityTimeout, cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+                    {
+                        JustSayingDiagnostics.VisibilityRenewals.Add(batch.Length, WithOutcome(queue.Key.Tags, "failed"));
+                        WarnRenewalFailed(queue.Key, ex);
+                    }
                 }
             }
         }
@@ -442,6 +459,59 @@ internal sealed class SubscriptionGroupFlow
             }
         }
     }
+
+    private void WarnUnknownVisibilityTimeouts()
+    {
+        var unknown = _queues.Where(queue => queue.VisibilityTimeout is null).Select(queue => queue.Queue.QueueName).ToList();
+        if (unknown.Count == 0)
+        {
+            return;
+        }
+
+        _logger.LogWarning(
+            "Subscription group '{SubscriptionGroup}' renews message visibility, but doesn't know the visibility timeout of {QueueNames}, " +
+            "so messages from there won't be renewed and may be handed to another consumer while still being handled. " +
+            "Declare the timeout on the subscription with WithVisibilityTimeout, or allow sqs:GetQueueAttributes so it can be read on startup.",
+            Name,
+            string.Join(", ", unknown.Select(name => $"'{name}'")));
+    }
+
+    private void WarnRenewalFailed(QueueFlow queue, Exception exception)
+    {
+        // Every tick with due messages fails the same way, so say it once a minute rather than every few seconds.
+        long now = _timeProvider.GetTimestamp();
+        long last = Volatile.Read(ref _lastRenewalFailureWarning);
+        if (last != long.MinValue && _timeProvider.GetElapsedTime(last, now) < WarningInterval
+            || Interlocked.CompareExchange(ref _lastRenewalFailureWarning, now, last) != last)
+        {
+            _logger.LogDebug(exception, "Failed to renew message visibility on queue '{QueueName}'.", queue.Queue.QueueName);
+            return;
+        }
+
+        if (IsAccessDenied(exception))
+        {
+            _logger.LogWarning(
+                exception,
+                "Could not renew message visibility on queue '{QueueName}' in subscription group '{SubscriptionGroup}': access denied. " +
+                "Renewal needs sqs:ChangeMessageVisibility on the queue. Until it is granted, messages held longer than the queue's visibility timeout " +
+                "may be handed to another consumer while still being handled. To stop renewing instead, turn renewal off for the group with WithVisibilityRenewal(false).",
+                queue.Queue.QueueName,
+                Name);
+        }
+        else
+        {
+            _logger.LogWarning(
+                exception,
+                "Could not renew message visibility on queue '{QueueName}' in subscription group '{SubscriptionGroup}'.",
+                queue.Queue.QueueName,
+                Name);
+        }
+    }
+
+    private static bool IsAccessDenied(Exception exception)
+        => exception is AmazonSQSException sqs
+           && (sqs.StatusCode == System.Net.HttpStatusCode.Forbidden
+               || sqs.ErrorCode is "AccessDenied" or "AccessDeniedException");
 
     private static bool IsLostLease(BatchResultErrorEntry failure)
         => failure.SenderFault == true
