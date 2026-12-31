@@ -24,7 +24,7 @@ public class WhenBatchPublishingFailsTransiently
         var messages = Enumerable.Range(0, 25).Select(_ => new SimpleMessage { Id = Guid.NewGuid() }).ToList<Message>();
 
         // Act
-        await bus.PublishAsync(messages, new PublishBatchMetadata { BatchSize = 10 }, CancellationToken.None);
+        await bus.PublishBatchAsync(messages, new PublishBatchMetadata { BatchSize = 10 }, CancellationToken.None);
 
         // Assert
         publisher.AttemptedChunkSizes.ShouldBe([10, 10, 10, 5]);
@@ -46,7 +46,7 @@ public class WhenBatchPublishingFailsTransiently
 
         // Act and Assert
         await Should.ThrowAsync<TestException>(
-            () => bus.PublishAsync(messages, new PublishBatchMetadata { BatchSize = 10 }, CancellationToken.None));
+            () => bus.PublishBatchAsync(messages, new PublishBatchMetadata { BatchSize = 10 }, CancellationToken.None));
 
         publisher.AttemptedChunkSizes.ShouldBe([10, 10, 10]);
         publisher.PublishCounts.Count.ShouldBe(10);
@@ -72,15 +72,15 @@ public class WhenBatchPublishingFailsTransiently
 
         public Task StartAsync(CancellationToken stoppingToken) => Task.CompletedTask;
 
-        public Task PublishAsync(Message message, CancellationToken cancellationToken)
+        public Task PublishAsync<TMessage>(TMessage message, CancellationToken cancellationToken) where TMessage : class
             => throw new NotSupportedException();
 
-        public Task PublishAsync(Message message, PublishMetadata metadata, CancellationToken cancellationToken)
+        public Task PublishAsync<TMessage>(TMessage message, PublishMetadata metadata, CancellationToken cancellationToken) where TMessage : class
             => throw new NotSupportedException();
 
-        public Task PublishAsync(IEnumerable<Message> messages, PublishBatchMetadata metadata, CancellationToken cancellationToken)
+        public Task PublishBatchAsync<TMessage>(IEnumerable<TMessage> messages, PublishBatchMetadata metadata, CancellationToken cancellationToken) where TMessage : class
         {
-            var batch = messages.ToList();
+            var batch = messages.Cast<Message>().ToList();
             AttemptedChunkSizes.Add(batch.Count);
 
             if (failingCalls.Contains(++_calls))

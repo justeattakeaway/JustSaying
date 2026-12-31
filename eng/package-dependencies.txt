@@ -19,6 +19,12 @@ JustSaying (net8.0): AWSSDK.SQS [4.0.100.14, 5.0.0)
 JustSaying (net8.0): AWSSDK.SimpleNotificationService [4.0.100.15, 5.0.0)
 JustSaying (net8.0): Microsoft.Extensions.Logging.Abstractions 2.0.0
 JustSaying (net8.0): Newtonsoft.Json 13.0.1
+JustSaying.AsyncApi (net8.0): ByteBard.AsyncAPI.NET 3.0.1
+JustSaying.AsyncApi (net8.0): Microsoft.Extensions.DependencyInjection.Abstractions 8.0.0
+JustSaying.AsyncApi (net8.0): Microsoft.Extensions.Hosting.Abstractions 8.0.0
+JustSaying.AsyncApi (net8.0): System.Text.Json 10.0.16
+JustSaying.CloudEvents (.NETStandard2.0): Microsoft.Extensions.DependencyInjection.Abstractions 2.0.0
+JustSaying.CloudEvents (net8.0): Microsoft.Extensions.DependencyInjection.Abstractions 8.0.0
 JustSaying.Extensions.Aws (.NETStandard2.0): AWSSDK.Extensions.NETCore.Setup [4.0.2, 5.0.0)
 JustSaying.Extensions.Aws (net8.0): AWSSDK.Extensions.NETCore.Setup [4.0.2, 5.0.0)
 JustSaying.Extensions.DependencyInjection.Microsoft (.NETFramework4.6.2): Microsoft.Extensions.DependencyInjection.Abstractions 1.1.0

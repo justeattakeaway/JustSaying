@@ -87,8 +87,8 @@ public class WhenDeletingAMessageFails
 
     private sealed class FakeBodyDeserializer(JustSaying.Models.Message message) : IMessageBodySerializer
     {
-        public string Serialize(JustSaying.Models.Message message) => throw new NotImplementedException();
-        public JustSaying.Models.Message Deserialize(string body) => message;
+        public string Serialize(object message) => throw new NotImplementedException();
+        public object Deserialize(string body) => message;
     }
 
     private sealed class QueueWithFailingDelete(string queueName, int messageCount, int failingDeletes) : ISqsQueue
