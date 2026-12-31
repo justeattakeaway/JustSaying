@@ -14,9 +14,11 @@
     <PackageVersion Include="AWSSDK.Extensions.NETCore.Setup" Version="[4.0.2,5)" />
     <PackageVersion Include="AWSSDK.SimpleNotificationService" Version="[4.0.100.15,5)" />
     <PackageVersion Include="AWSSDK.SQS" Version="[4.0.100.14,5)" />
+    <PackageVersion Include="ByteBard.AsyncAPI.NET" Version="3.0.1" />
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="1.1.0" Condition=" '$(TargetFramework)' == 'net462' " />
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="2.0.0" Condition=" '$(TargetFramework)' == 'netstandard2.0' " />
     <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="8.0.0" Condition=" '$(TargetFramework)' == 'net8.0' " />
+    <PackageVersion Include="Microsoft.Extensions.Hosting.Abstractions" Version="8.0.0" />
     <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="2.0.0" />
     <PackageVersion Include="Newtonsoft.Json" Version="13.0.1" />
     <PackageVersion Include="OpenTelemetry.Api" Version="1.15.3" />
@@ -25,6 +27,7 @@
     <PackageVersion Include="System.Diagnostics.DiagnosticSource" Version="8.0.1" Condition=" '$(TargetFramework)' == 'netstandard2.0' " />
     <PackageVersion Include="System.Text.Json" Version="8.0.6" Condition=" '$(TargetFramework)' == 'net462' " />
     <PackageVersion Include="System.Text.Json" Version="8.0.6" Condition=" '$(TargetFramework)' == 'netstandard2.0' " />
+    <PackageVersion Include="System.Text.Json" Version="10.0.16" Condition=" '$(TargetFramework)' == 'net8.0' " />
     <PackageVersion Include="System.Threading.Channels" Version="9.0.6" Condition=" '$(TargetFramework)' == 'net462' " />
     <PackageVersion Include="System.Threading.Channels" Version="9.0.6" Condition=" '$(TargetFramework)' == 'netstandard2.0' " />
   </ItemGroup>
